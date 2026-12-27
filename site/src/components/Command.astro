@@ -1,0 +1,20 @@
+---
+/** A command to copy. FOLDER and SERVER in it follow what the reader fills in. */
+interface Props {
+	run: string;
+}
+const { run } = Astro.props;
+const shown = run.replaceAll("FOLDER", "~/notes").replaceAll("SERVER", "https://notetide.<your subdomain>.workers.dev");
+---
+
+<div class="command">
+	<pre tabindex="0"><code data-run={run}>{shown}</code></pre>
+	<button type="button" data-copy>Copy</button>
+</div>
+
+<style>
+	.command { position: relative; margin: 1rem 0; border: 1px solid light-dark(transparent, var(--shoal)); border-radius: 8px; background: #0b2b3e; color: #e8f3f8; }
+	pre { margin: 0; padding: 1rem 6rem 1rem 1.1rem; overflow-x: auto; border-radius: 8px; }
+	button { position: absolute; top: .6rem; right: .6rem; padding: .3rem .8rem; border: 0; border-radius: 5px; background: #f8e7ae; color: #0e3a53; font-size: .95rem; font-weight: 600; }
+	button:hover { background: #fff; }
+</style>

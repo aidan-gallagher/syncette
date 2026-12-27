@@ -1,0 +1,50 @@
+---
+import "@fontsource-variable/familjen-grotesk";
+import "@fontsource-variable/atkinson-hyperlegible-next";
+import "@fontsource-variable/atkinson-hyperlegible-mono";
+import "../styles/site.css";
+
+interface Props {
+	title: string;
+	description: string;
+}
+const { title, description } = Astro.props;
+const GITHUB = "https://github.com/aidan-gallagher/notetide";
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		<link rel="icon" href="/logo.svg" type="image/svg+xml" />
+	</head>
+	<body>
+		<header class="inside">
+			<a class="name" href="/"><img src="/logo.svg" alt="" width="40" height="40" />Notetide</a>
+			<nav>
+				<a href="/setup/">Set up</a>
+				<a href={GITHUB}>GitHub</a>
+			</nav>
+		</header>
+		<main><slot /></main>
+		<footer>
+			<div class="inside">
+				<p>Notetide is an independent project, not made or endorsed by Obsidian, Cloudflare or Google.</p>
+				<p><a href={GITHUB}>Code and documentation</a></p>
+			</div>
+		</footer>
+	</body>
+</html>
+
+<style>
+	header { display: flex; align-items: center; justify-content: space-between; padding-block: 1.1rem; }
+	.name { display: flex; align-items: center; gap: .35rem; margin-left: -.4rem; color: inherit; font: 700 1.4rem/1 var(--title); letter-spacing: -.02em; text-decoration: none; }
+	nav { display: flex; gap: 1.5rem; }
+	nav a { color: inherit; padding-block: .5rem; }
+	footer { margin-top: 5rem; padding-block: 1.75rem; background: var(--shallow); color: var(--quiet); font-size: .95rem; }
+	footer .inside { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 2rem; }
+	footer p { margin: .25rem 0; }
+</style>

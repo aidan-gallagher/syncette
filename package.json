@@ -6,7 +6,7 @@
 	"scripts": {
 		"dev": "cf dev",
 		"deploy": "cf deploy",
-		"deploy:site": "cd site && cf deploy public",
+		"deploy:site": "cd site && npm install && npm run deploy",
 		"key": "node scripts/key.ts",
 		"test": "vitest run files access first",
 		"test:client": "vitest run laptop random",

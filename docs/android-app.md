@@ -2,7 +2,7 @@
 
 **In short:** a small app keeps a folder of notes on an Android phone in sync. It syncs while Obsidian is open, and when you press **Sync now**. It uses the same Rust engine as [the laptop client](laptop-client.md). [The README](../README.md#android) explains how to set it up.
 
-The app works in the emulator, but has [not been tried on a real phone](#what-is-tested).
+The app works on a Pixel 9 and in the emulator. [What is tested](#what-is-tested) lists what is not known yet.
 
 **In scope:** the app, and what is different about the engine on a phone.
 

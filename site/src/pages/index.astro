@@ -1,0 +1,66 @@
+---
+import Demo from "../components/Demo.astro";
+import Page from "../layouts/Page.astro";
+---
+
+<Page title="Notetide: the same notes on your laptop and phone" description="Notetide keeps a folder of notes in sync between your laptop and phone, through a server you own.">
+	<div class="hero inside">
+		<h1>The same notes on your laptop and phone</h1>
+		<div>
+			<p>Notetide keeps a folder in sync through a server you own. Keep using Obsidian, or any other editor.</p>
+			<a class="button" href="/setup/">Set it up</a>
+		</div>
+	</div>
+
+	<Demo />
+
+	<section class="inside facts">
+		<h2>What to expect</h2>
+		<dl>
+			<div>
+				<dt>Your notes stay ordinary files</dt>
+				<dd>They’re in a normal folder on each device. If you stop using Notetide, they’re still there.</dd>
+			</div>
+			<div>
+				<dt>You can write offline</dt>
+				<dd>If you change a note on two devices, Notetide merges both edits when you’re back online. If they touched the same words, it also keeps a copy of each version.</dd>
+			</div>
+			<div>
+				<dt>Your phone syncs when you open Obsidian</dt>
+				<dd>It syncs again when you leave. You can also press <strong>Sync now</strong> at any time.</dd>
+			</div>
+			<div>
+				<dt>The server is yours</dt>
+				<dd>It runs in your own Cloudflare account, and Notetide sends your notes nowhere else.</dd>
+			</div>
+		</dl>
+	</section>
+
+	<section class="inside limits">
+		<h2>What’s missing</h2>
+		<p>Notetide is an early version. Try it on a test folder first, and keep a backup.</p>
+		<ul>
+			<li><strong>End-to-end encryption.</strong> Whoever can open your Cloudflare account can read your notes.</li>
+			<li><strong>Mac, Windows and iPhone.</strong> It works on Linux and Android for now.</li>
+			<li><strong>Obsidian’s settings and plugins.</strong> Only your notes and attachments sync.</li>
+		</ul>
+		<a class="button" href="/setup/">Set it up</a>
+	</section>
+</Page>
+
+<style>
+	.hero { display: grid; grid-template-columns: 1.5fr 1fr; align-items: end; gap: 1.25rem 4rem; padding-top: clamp(1.5rem, 4vw, 3rem); }
+	h1 { font-size: clamp(2.6rem, 6.5vw, 4.6rem); letter-spacing: -.035em; line-height: 1; }
+	.hero p { margin: 0 0 1.25rem; font-size: 1.2rem; line-height: 1.5; }
+
+	section { padding-top: clamp(3.5rem, 8vw, 6rem); }
+	h2 { font-size: clamp(1.8rem, 4vw, 2.5rem); }
+	dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 2rem 4rem; margin: 2rem 0 0; }
+	dt { font: 700 1.25rem/1.3 var(--title); letter-spacing: -.01em; }
+	dd { max-width: 32rem; margin: .4rem 0 0; color: var(--quiet); }
+	.limits p, .limits ul { max-width: 40rem; }
+	ul { margin: 1.25rem 0 2rem; padding-left: 1.2rem; }
+	li { margin: .5rem 0; }
+
+	@media (max-width: 50rem) { .hero { grid-template-columns: minmax(0, 1fr); } }
+</style>

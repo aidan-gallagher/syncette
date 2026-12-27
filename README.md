@@ -1,3 +1,5 @@
+<img src="site/public/logo.svg" alt="" width="96">
+
 # Notetide
 
 **Keep a folder of notes in sync, through a server you own.** Notetide works with [Obsidian](https://obsidian.md), and with any other editor that saves ordinary files.
@@ -12,11 +14,13 @@
 |---|---|
 | Server | Works |
 | Linux laptop | Works |
-| Android phone | [Works in the emulator, not yet tried on a real phone](#android) |
+| Android phone | [Works](#android), first tried on a Pixel 9 |
 
 Notetide is an early version, without end-to-end encryption. Try it on test notes first, and keep a backup.
 
 ## Set it up
+
+The website has the same steps with pictures, and commands that you can copy. It is in [`site/`](site).
 
 ### Start the server
 

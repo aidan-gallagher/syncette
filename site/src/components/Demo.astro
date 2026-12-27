@@ -1,0 +1,87 @@
+---
+const NOTE = "Saturday\n\n- oat milk\n- lemons\n- ring Mum back";
+---
+
+<div class="sea" data-demo>
+	<svg class="wave" viewBox="0 0 2400 200" preserveAspectRatio="none" aria-hidden="true">
+		<path class="back" d="M0 70c100-50 200-50 300 0s200 50 300 0 200-50 300 0 200 50 300 0 200-50 300 0 200 50 300 0 200-50 300 0 200 50 300 0V200H0z"></path>
+		<path class="front" d="M0 100c100 45 200 45 300 0s200-45 300 0 200 45 300 0 200-45 300 0 200 45 300 0 200-45 300 0 200 45 300 0 200-45 300 0V200H0z"></path>
+	</svg>
+	<div class="devices inside">
+		<div class="laptop">
+			<label for="on-laptop">Shopping.md <span>on your laptop</span></label>
+			<textarea id="on-laptop" rows="6" spellcheck="false" autocomplete="off">{NOTE}</textarea>
+		</div>
+		<div class="phone">
+			<label for="on-phone">Shopping.md <span>on your phone</span></label>
+			<textarea id="on-phone" rows="6" spellcheck="false" autocomplete="off">{NOTE}</textarea>
+		</div>
+	</div>
+	<p class="state inside" role="status">Type in either note.</p>
+</div>
+
+<style>
+	.sea { position: relative; isolation: isolate; margin-top: 1rem; padding-top: 1.5rem; padding-bottom: 2rem; overflow: hidden; }
+	.wave { position: absolute; inset: 7rem auto 0 0; z-index: -1; width: max(200%, 100rem); max-width: none; height: calc(100% - 7rem); }
+	.back { fill: var(--shoal); }
+	.front { fill: var(--wave); }
+
+	.devices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 17rem); align-items: end; gap: clamp(1.5rem, 8vw, 7rem); max-width: 58rem; }
+	.laptop, .phone { display: flex; flex-direction: column; background: var(--land); color: var(--on-land); border: 8px solid #0b2b3e; }
+	.laptop { border-radius: 14px 14px 4px 4px; border-bottom-width: 20px; }
+	.phone { border-radius: 30px; border-width: 9px; }
+	label { padding: .8rem 1.1rem 0; font-weight: 650; }
+	label span { font-weight: 400; opacity: .75; }
+	textarea { width: 100%; padding: .5rem 1.1rem 1rem; border: 0; background: none; resize: none; font-size: 1.125rem; line-height: 1.55; }
+	.laptop textarea { min-height: 13rem; }
+	.phone textarea { min-height: 17rem; }
+	textarea:focus { outline: none; }
+	.laptop:focus-within, .phone:focus-within { outline: 3px solid var(--wave); outline-offset: 3px; box-shadow: 0 0 0 3px var(--land); }
+	.state { margin-block: 1.5rem 0; min-height: 1.6em; color: #fff; font-weight: 600; text-align: center; }
+
+	@media (max-width: 44rem) {
+		.devices { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+		.laptop textarea, .phone textarea { min-height: 0; font-size: 1rem; }
+		.phone { width: min(100%, 17rem); justify-self: end; }
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		/* The wave sits still until a note travels. Then it runs towards the other device. */
+		.wave { transition: transform 1.1s cubic-bezier(.4, 0, .2, 1); transform: translateX(-25%); }
+		.to-phone .wave { transform: translateX(-12.500%); }
+		.to-laptop .wave { transform: translateX(-37.500%); }
+		.arrived { animation: arrive .7s ease-out; }
+		@keyframes arrive { from { background: #a9d8ec; } }
+	}
+</style>
+
+<script>
+	// What the page shows is what Notetide does: it sends the whole note, about a second after you stop typing.
+	const demo = document.querySelector<HTMLElement>("[data-demo]")!;
+	const state = demo.querySelector<HTMLElement>(".state")!;
+	const laptop = demo.querySelector<HTMLTextAreaElement>("#on-laptop")!;
+	const phone = demo.querySelector<HTMLTextAreaElement>("#on-phone")!;
+	let pause = 0;
+	let travel = 0;
+
+	function send(from: HTMLTextAreaElement, to: HTMLTextAreaElement, way: string, arrived: string) {
+		from.addEventListener("input", () => {
+			clearTimeout(pause);
+			clearTimeout(travel);
+			state.textContent = "Typing…";
+			pause = window.setTimeout(() => {
+				demo.classList.remove("to-phone", "to-laptop");
+				demo.classList.add(way);
+				state.textContent = "Saved. On its way…";
+				travel = window.setTimeout(() => {
+					to.value = from.value;
+					to.classList.add("arrived");
+					state.textContent = arrived;
+				}, 600);
+			}, 800);
+		});
+		to.addEventListener("animationend", () => to.classList.remove("arrived"));
+	}
+	send(laptop, phone, "to-phone", "It’s on your phone.");
+	send(phone, laptop, "to-laptop", "It’s on your laptop.");
+</script>

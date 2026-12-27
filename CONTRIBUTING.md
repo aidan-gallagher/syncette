@@ -17,7 +17,7 @@ flowchart LR
 | `android/` | [The Android app](android/README.md): screens in Kotlin in `app/`, and the calls into the engine in `native/` |
 | `tests/` | Tests of the server, and of the real command against the real server, running locally |
 | `docs/` | How each part works, and what is planned |
-| `site/` | The website, one page of plain HTML. It is a separate Worker |
+| `site/` | The website, built with [Astro](https://astro.build). It is a separate Worker. To work on it, run `npm install` and `npm run dev` in that folder |
 
 ## Test it
 
@@ -60,6 +60,6 @@ The local server has no encrypted connections. After changing `engine/src/live.r
 ## Release it
 
 - **Server:** `npm run deploy`.
-- **Website:** `npm run deploy:site`.
+- **Website:** `npm run deploy:site`. It also offers the Android app for download, so [build the app](android/README.md#build-and-install) first.
 - **Command:** `git pull`, `cargo install --path cli`, and `notetide install <folder>` again, which restarts it.
 - **Android app:** [build and install it](android/README.md#build-and-install) again.
