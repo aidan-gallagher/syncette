@@ -59,7 +59,7 @@ The local server has no encrypted connections. After changing `engine/src/live.r
 
 ## Release it
 
-- **Server:** `npm run deploy`.
+- **Server:** push to `main`. Cloudflare then runs the type checks and server tests, and deploys if they pass. It skips changes that only touch the website, the clients or the docs. To deploy by hand, run `npm run deploy`.
 - **Website:** `npm run deploy:site`. It also offers the Android app for download, so [build the app](android/README.md#build-and-install) first.
 - **Command:** `git pull`, `cargo install --path cli`, and `notetide install <folder>` again, which restarts it.
 - **Android app:** [build and install it](android/README.md#build-and-install) again.

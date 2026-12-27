@@ -20,7 +20,7 @@ Notetide is an early version, without end-to-end encryption. Try it on test note
 
 ## Set it up
 
-The website has the same steps with pictures, and commands that you can copy. It is in [`site/`](site).
+[The website](https://notetide-site.aidangallagher.workers.dev/setup/) has the same steps with pictures, commands that you can copy, and the Android app to download.
 
 ### Start the server
 
