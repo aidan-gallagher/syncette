@@ -55,7 +55,7 @@ The app's own tests are in [its README](android/README.md#build-and-install).
 
 ### Encrypted connections
 
-The local server has no encrypted connections. After changing `engine/src/live.rs` or `engine/src/server.rs`, also try `notetide watch` with a server that is online.
+The local server has no encrypted connections. After changing `engine/src/live.rs` or `engine/src/server.rs`, also try `notetide watch` with a server that is online. Try the Android app too, on a network that does not replace certificates, as some company networks do.
 
 ## Release it
 

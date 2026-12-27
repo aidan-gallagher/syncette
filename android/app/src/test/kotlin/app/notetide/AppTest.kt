@@ -70,6 +70,8 @@ class AppTest {
 		assertEquals("http://localhost:8787/pair#vault=a", webLink("notetide://localhost:8787/pair#vault=a"))
 		assertEquals("https://notes.example.com/pair#vault=a", webLink(" https://notes.example.com/pair#vault=a\n"))
 		assertEquals("https://localhost.example.com/pair", webLink("notetide://localhost.example.com/pair"))
+		assertEquals("https://notes.example.com/pair#vault=a&code=b", webLink("  notetide pair ~/notes 'https://notes.example.com/pair#vault=a&code=b'"))
+		assertEquals("nonsense", webLink(" nonsense "))
 	}
 
 	@Test

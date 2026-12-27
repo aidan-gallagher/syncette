@@ -77,7 +77,7 @@ The [rules of the laptop client](laptop-client.md#keeping-notes-safe) apply on a
 - **Sync only once at a time.** Android's shared storage has no file locks, so the app does this itself.
 - **Back nothing up.** A backup of the app would hold the token, which gives access to your notes.
 
-The engine checks the server's certificate in Android's way, so certificates that you added to the phone count too.
+The engine checks the server's certificate in Android's way, so certificates that you added to the phone count too. Android also fetches the public list of revoked certificates. If it cannot, the app says that the certificate is revoked, and tries again later.
 
 ## Permissions
 

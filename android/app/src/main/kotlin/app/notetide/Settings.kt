@@ -38,10 +38,12 @@ fun pathOf(chosen: Uri): String? {
 	return File(root, path).takeIf { it.isDirectory }?.path
 }
 
-/** The link behind the button on the pairing page. Browsers only pass on links to the app if they do not start with https. */
-fun webLink(link: String): String {
-	val rest = link.trim().removePrefix("notetide://")
-	if (rest == link.trim()) return rest
+/** The link in what was pasted or opened. Browsers only pass on links to the app if they do not start with https. */
+fun webLink(pasted: String): String {
+	// The computer shows a whole command, with the link between quote marks.
+	val link = Regex("(https?|notetide)://[^\\s'\"]+").find(pasted)?.value ?: pasted.trim()
+	val rest = link.removePrefix("notetide://")
+	if (rest == link) return rest
 	val isLocal = Regex("^(localhost|127\\.0\\.0\\.1)[:/]").containsMatchIn(rest)
 	return (if (isLocal) "http://" else "https://") + rest
 }

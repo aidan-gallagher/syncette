@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-	<base-config cleartextTrafficPermitted="false">
+	<!--
+		Unencrypted, because that is how companies that issue certificates publish which ones they revoked. Those lists are signed.
+		If Android cannot fetch the list, the engine's certificate check takes every certificate for revoked.
+		Nothing else here goes through this setting: the engine makes its own connections, and those to a server are encrypted.
+	-->
+	<base-config cleartextTrafficPermitted="true">
 		<trust-anchors>
 			<certificates src="system" />
 			<!-- Certificates that you added yourself, for example for a company network. -->

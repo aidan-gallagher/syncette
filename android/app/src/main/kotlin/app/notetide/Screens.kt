@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -46,6 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import android.os.Build
 import android.os.Environment
@@ -105,10 +110,32 @@ fun SetUp(status: Status, access: Access, link: String, setLink: (String) -> Uni
 		OutlinedButton({ isChoosing = true }, enabled = access.files && !status.isBusy) { Text(if (folder == null) "Choose" else "Change") }
 	}
 	Section("3. Connect it") {
-		Small("On your computer, run  notetide invite ~/notes . Scan the code that it shows with this phone's camera, and press the button on the page that opens.")
-		OutlinedTextField(link, setLink, Modifier.fillMaxWidth(), enabled = !status.isBusy, label = { Text("Or paste the link here") }, singleLine = true)
+		Small("On your computer, run  notetide invite  with your notes folder after it. Scan the code that it shows with this phone's camera, and press the button on the page that opens.")
+		val missing = when {
+			!access.files -> "First let Notetide use your files, in step 1."
+			folder == null -> "First choose your notes folder, in step 2."
+			link.isBlank() -> "Scan the code or paste the link first."
+			else -> null
+		}
+		val keyboard = LocalSoftwareKeyboardController.current
+		val start = {
+			keyboard?.hide()
+			if (missing == null) connect(folder!!)
+		}
+		OutlinedTextField(
+			link,
+			setLink,
+			Modifier.fillMaxWidth(),
+			enabled = !status.isBusy,
+			label = { Text("Or paste the link here") },
+			// The keyboard covers the button below.
+			keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+			keyboardActions = KeyboardActions { start() },
+			singleLine = true,
+		)
 		folder?.let { Small("Files that are already in ${shortPath(it)} are kept, and go to your other devices too.") }
-		Button({ connect(folder!!) }, enabled = access.files && folder != null && link.isNotBlank() && !status.isBusy) { Text("Connect") }
+		Button(start, enabled = missing == null && !status.isBusy) { Text("Connect") }
+		missing?.let { Small(it) }
 		if (status.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
 		status.failure?.let { Text(it.text, color = MaterialTheme.colorScheme.error) }
 	}

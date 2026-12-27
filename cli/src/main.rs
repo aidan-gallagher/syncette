@@ -105,7 +105,7 @@ fn run(command: Command) -> Result<ExitCode> {
 		Command::Invite { folder } => {
 			let link = Connection::open(&Place::new(&folder))?.invite()?;
 			println!("{}", QrCode::new(&link)?.render::<Dense1x2>().build());
-			println!("On the other device, run:\n\n  notetide pair ~/notes '{link}'\n\nThe link works once, within ten minutes. Anyone who has it can read your notes, so do not share it.");
+			println!("On a phone, scan this code, or paste this link into the app:\n\n  {link}\n\nOn another computer, run:\n\n  notetide pair ~/notes '{link}'\n\nThe link works once, within ten minutes. Anyone who has it can read your notes, so do not share it.");
 			Ok(ExitCode::SUCCESS)
 		}
 		Command::Devices { folder, remove } => {
