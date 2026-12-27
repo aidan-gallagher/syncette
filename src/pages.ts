@@ -35,9 +35,9 @@ const ready = (hasKey: boolean) =>
 	${GET_NOTETIDE}
 	<li>Run this, with your own notes folder:<br><code id="command"></code> <button>Copy</button>${hasKey ? "<br>It asks for the key you gave this server." : ""}</li>
 </ol>
-<p class="small">To add another device after that, run <code>notetide invite</code> on the first one.</p>
+<p class="small">To add another device after that, run <code>notetide add-device</code> on the first one.</p>
 <script>
-	document.getElementById("command").textContent = "notetide create ~/notes " + location.origin;${COPY}
+	document.getElementById("command").textContent = "notetide connect ~/notes " + location.origin;${COPY}
 </script>`,
 	);
 
@@ -69,7 +69,7 @@ const PAIR = page(
 			document.getElementById("phone").hidden = false;
 			document.getElementById("computer").hidden = true;
 		}
-		document.getElementById("command").textContent = "notetide pair ~/notes '" + link + "'";${COPY}
+		document.getElementById("command").textContent = "notetide connect ~/notes '" + link + "'";${COPY}
 	} else {
 		document.getElementById("computer").replaceWith("This link is not complete. Scan the QR code again, or copy the whole link.");
 	}

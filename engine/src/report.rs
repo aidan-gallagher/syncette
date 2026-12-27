@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt;
 
 /// What happened during a sync.
@@ -21,8 +22,8 @@ pub enum Report {
 	/// Most files were suddenly gone, so they are fetched again.
 	Restoring(usize),
 	Problem { path: String, message: String },
-	/// A sync during `watch` ended. Says whether everything is in sync now.
-	Finished(bool),
+	/// A sync during `watch` ended. If not everything is in sync, it is tried again. Has the files that cannot sync, and why.
+	Finished { in_sync: bool, problems: BTreeMap<String, String> },
 }
 
 impl fmt::Display for Report {
@@ -41,8 +42,8 @@ impl fmt::Display for Report {
 			Self::KeptVersion(path) => write!(f, "Kept an older version of {path} in the trash"),
 			Self::Restoring(count) => write!(f, "{count} files were suddenly gone. Fetching them again"),
 			Self::Problem { path, message } => write!(f, "Cannot sync {path}: {message}"),
-			Self::Finished(true) => write!(f, "Everything is in sync"),
-			Self::Finished(false) => write!(f, "Not everything is in sync"),
+			Self::Finished { in_sync: true, .. } => write!(f, "Everything is in sync"),
+			Self::Finished { in_sync: false, .. } => write!(f, "Not everything is in sync"),
 		}
 	}
 }

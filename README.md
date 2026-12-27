@@ -46,17 +46,16 @@ cargo install --path cli
 ### Connect your first folder
 
 ```bash
-notetide create ~/notes https://notetide.<your subdomain>.workers.dev
-notetide install ~/notes
+notetide connect ~/notes https://notetide.<your subdomain>.workers.dev
 ```
 
-`create` sends the files that are in the folder. `install` keeps the folder in sync in the background, from now on and after every login.
+This sends the files that are in the folder. From then on, the folder stays in sync in the background, also after you log in again.
 
 ### Add another computer
 
-1. Run `notetide invite ~/notes` on a computer that is connected. It shows a link, which works once, within ten minutes.
-2. Install the `notetide` command on the other computer, and run the `notetide pair` command that `invite` showed.
-3. Run `notetide install ~/notes` on the other computer.
+1. Run `notetide add-device` on a computer that is connected. It shows a link, which works once, within ten minutes.
+2. Install the `notetide` command on the other computer.
+3. Run `notetide connect ~/notes '<link>'` there.
 
 ### Android
 
@@ -72,7 +71,7 @@ The app keeps a folder on your phone in sync. It needs a 64-bit phone with Andro
 2. Install it. With the phone connected to the computer, run `adb install -r app/build/outputs/apk/release/app-release.apk`. Or send that file to the phone, and open it there.
 3. Open **Notetide**, press **Allow**, and allow all files access.
 4. Press **Choose**, and pick your notes folder. It has to be in the phone's shared storage, such as `Documents`, because Notetide cannot see Obsidian's private storage.
-5. Run `notetide invite ~/notes` on your computer, and scan the QR code with the phone's camera. Press **Open the Notetide app** on the page, then **Connect**. You can also paste the link into the app. If the page has no such button, update your server with `npm run deploy`.
+5. Run `notetide add-device` on your computer, and scan the QR code with the phone's camera. Press **Open the Notetide app** on the page, then **Connect**. You can also paste the link into the app. If the page has no such button, update your server with `npm run deploy`.
 6. Press **Open Accessibility**, and turn on **Notetide**. If it is greyed out:
    1. Try to turn it on once.
    2. Open the app info, press the three dots at the top, and choose **Allow restricted settings**.
@@ -83,14 +82,15 @@ The app then syncs while Obsidian is open, and once more after you leave. To syn
 
 | Command | What it does |
 |---|---|
-| `notetide create <folder> <server>` | Starts a new vault on your server, with this folder in it |
-| `notetide pair <folder> <link>` | Connects a folder to a vault that you already have |
-| `notetide invite <folder>` | Shows a link and QR code that connect one more device |
-| `notetide devices <folder>` | Lists the vault's devices. Add `--remove <ID>` to remove one |
-| `notetide sync <folder>` | Syncs once |
-| `notetide watch <folder>` | Keeps the folder in sync until you stop it |
-| `notetide install <folder>` | Runs `watch` in the background, with systemd |
-| `notetide uninstall <folder>` | Undoes `install`. The folder stays connected |
+| `notetide connect <folder> <address or link>` | Keeps a folder in sync, from now on |
+| `notetide disconnect <folder>` | Stops syncing a folder on this computer. Your notes stay in it |
+| `notetide add-device` | Shows a code for a phone, or a link for a computer |
+| `notetide remove-device <name>` | Cuts off a lost or old device |
+| `notetide status` | Shows whether your folders are in sync, and which devices they are on |
+
+If you have several folders, add the folder at the end of `add-device` and `remove-device`, or run them in that folder.
+
+**In a script, or from an AI agent:** add `--json` to any command. [What it prints](docs/laptop-client.md#for-scripts-and-agents)
 
 **Leave files out:** list them in a file called `.notetideignore` in the folder, with the same rules as `.gitignore`. That file syncs, so it counts on every device. Hidden files, such as Obsidian's settings, never sync.
 

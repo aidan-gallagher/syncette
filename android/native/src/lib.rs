@@ -55,8 +55,8 @@ fn open(env: &mut Env, folder: &JString, state: &JString, listener: &JObject) ->
 		let kind = match report {
 			Report::Connected => "connected",
 			Report::Disconnected(_) => "disconnected",
-			Report::Finished(true) => "finished",
-			Report::Finished(false) => "unfinished",
+			Report::Finished { in_sync: true, .. } => "finished",
+			Report::Finished { in_sync: false, .. } => "unfinished",
 			Report::Problem { .. } => "problem",
 			_ => "change",
 		};

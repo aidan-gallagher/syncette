@@ -93,7 +93,7 @@ pub fn watch(syncer: &mut Syncer, server: &Server, root: &Path, look: Look, send
 		}
 		let (is_done, usual) = match syncer.sync() {
 			Ok(is_done) => {
-				syncer.report(Report::Finished(is_done));
+				syncer.report(Report::Finished { in_sync: is_done, problems: syncer.problems().clone() });
 				(is_done, if is_connected { look_every } else { ASK_EVERY })
 			}
 			Err(Error::Offline(_)) if !is_last => {

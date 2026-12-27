@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { chmodSync, renameSync, statSync, symlinkSync, utimesSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import type { AddressInfo, Socket } from "node:net";
@@ -6,7 +6,6 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, inject, it } from "vitest";
 
 import { cleanUp, Folder, notetide } from "./notetide.ts";
-import { SERVER_KEY } from "./server.ts";
 import { ask, link, newVault, paths, save, sleep, until } from "./vault.ts";
 
 afterAll(cleanUp);
@@ -155,7 +154,7 @@ describe.concurrent("syncing once", () => {
 		folder.write(".obsidian/app.json", "{}");
 		folder.write("large.bin", Buffer.alloc(50_000_001));
 		symlinkSync("/etc/hostname", folder.full("link.md"));
-		const { stdout } = await notetide("pair", folder.path, await link(vault));
+		const { stdout } = await notetide("connect", folder.path, await link(vault), "--no-background");
 		expect(stdout).toContain("Cannot sync large.bin: it is larger than 50 MB");
 		expect(stdout).toContain("Cannot sync link.md: links do not sync");
 		expect(await paths(vault)).toEqual(["a.md"]);
@@ -189,38 +188,6 @@ describe.concurrent("syncing once", () => {
 		await save(vault, "out/a.md", "bad");
 		await folder.sync().catch(() => {});
 		expect(outside.files()).toEqual({});
-	});
-});
-
-describe.concurrent("the command", () => {
-	it("starts a vault, invites a device, lists it and removes it", async () => {
-		const [a, b] = [new Folder(), new Folder()];
-		a.write("a.md", "a");
-		const child = spawn("target/debug/notetide", ["create", a.path, inject("server"), "--name", "First"]);
-		child.stdin.end(`${SERVER_KEY}\n`);
-		expect(await new Promise((resolve) => child.on("exit", resolve))).toBe(0);
-		expect(statSync(a.full(".notetide/state.db")).mode & 0o777).toBe(0o600);
-
-		const invitation = (await notetide("invite", a.path)).stdout.match(/'(http.*)'/)![1]!;
-		await notetide("pair", b.path, invitation, "--name", "Second");
-		expect(b.files()).toEqual({ "a.md": "a" });
-		await expect(notetide("pair", new Folder().path, invitation)).rejects.toThrow(/already used/);
-
-		const devices = (await notetide("devices", a.path)).stdout;
-		expect(devices).toMatch(/First.*\n.*Second/);
-		await notetide("devices", a.path, "--remove", devices.split("\n")[1]!.split(" ")[0]!);
-		await expect(b.sync()).rejects.toMatchObject({ code: 3, stderr: expect.stringMatching(/was removed/) });
-	});
-
-	it("explains what is wrong", async () => {
-		const folder = new Folder();
-		await expect(folder.sync()).rejects.toThrow(/is not connected/);
-		await expect(notetide("pair", folder.path, "https://example.com")).rejects.toThrow(/not a pairing link/);
-		await expect(notetide("create", folder.path, "http://example.com")).rejects.toThrow(/https/);
-		const connected = await Folder.paired(await newVault());
-		await expect(notetide("pair", connected.path, await link(await newVault()))).rejects.toThrow(/connected already/);
-		connected.write("inner/a.md", "");
-		await expect(notetide("pair", connected.full("inner"), await link(await newVault()))).rejects.toThrow(/is inside/);
 	});
 });
 
@@ -299,7 +266,7 @@ describe.concurrent("watching", () => {
 		const vault = await newVault();
 		const folder = new Folder();
 		const address = `http://127.0.0.1:${(router.address() as AddressInfo).port}`;
-		await notetide("pair", folder.path, (await link(vault)).replace(vault.server, address));
+		await notetide("connect", folder.path, (await link(vault)).replace(vault.server, address), "--no-background");
 		folder.watch();
 		await until(() => folder.log.includes("Connected"));
 		await sleep(1000);

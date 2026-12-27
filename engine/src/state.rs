@@ -82,7 +82,13 @@ impl State {
 		Ok(self.db.query_row("SELECT server, vault, token FROM access", [], read).optional()?)
 	}
 
-	pub fn set_access(&self, access: &Access) -> Result<()> {
+	/// What is known about the files of one vault says nothing about those of another.
+	pub fn set_access(&mut self, access: &Access) -> Result<()> {
+		if self.access()?.is_some_and(|old| old.vault != access.vault) {
+			self.db.execute_batch("DELETE FROM files; DELETE FROM texts;")?;
+			self.records.clear();
+		}
+		self.db.execute("DELETE FROM access", [])?;
 		self.db.execute("INSERT INTO access VALUES (?, ?, ?)", params![access.server, access.vault, access.token])?;
 		Ok(())
 	}

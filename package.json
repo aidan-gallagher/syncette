@@ -10,7 +10,7 @@
 		"deploy:site": "cd site && npm install && npm run deploy",
 		"key": "node scripts/key.ts",
 		"test": "vitest run files access first",
-		"test:client": "vitest run laptop random",
+		"test:client": "vitest run laptop random command",
 		"test:phone": "PHONE=1 vitest run phone",
 		"typecheck": "cf workers types && tsc && tsc -p tests"
 	},

@@ -19,7 +19,7 @@ class Phone {
 	readonly path = `${ROOT}/${randomUUID()}`;
 
 	async pair(vault: Connection): Promise<string> {
-		return shell(PROGRAM, "pair", this.path, await link(vault), "--name", "Phone");
+		return shell(PROGRAM, "connect", this.path, await link(vault), "--name", "Phone", "--no-background");
 	}
 
 	/** Syncs. Fails if a file could not sync. */

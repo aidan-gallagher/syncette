@@ -110,7 +110,7 @@ fun SetUp(status: Status, access: Access, link: String, setLink: (String) -> Uni
 		OutlinedButton({ isChoosing = true }, enabled = access.files && !status.isBusy) { Text(if (folder == null) "Choose" else "Change") }
 	}
 	Section("3. Connect it") {
-		Small("On your computer, run  notetide invite  with your notes folder after it. Scan the code that it shows with this phone's camera, and press the button on the page that opens.")
+		Small("On your computer, run  notetide add-device  and scan the code that it shows with this phone's camera. Then press the button on the page that opens.")
 		val missing = when {
 			!access.files -> "First let Notetide use your files, in step 1."
 			folder == null -> "First choose your notes folder, in step 2."

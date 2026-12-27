@@ -93,7 +93,7 @@ fn connect(server: &str, path: &str, body: &Value) -> Result<Access> {
 	let response = agent().post(format!("{server}{API}{path}")).send_json(body).map_err(offline)?;
 	let status = response.status().as_u16();
 	let is_conflict = status == 409;
-	let mut access: Access = read_json(response, |error| if is_conflict { Error::Local(error) } else { Error::Refused(error) })?;
+	let mut access: Access = read_json(response, |error| if is_conflict { Error::NeedsLink } else { Error::Refused(error) })?;
 	access.server = server.into();
 	Ok(access)
 }

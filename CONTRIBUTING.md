@@ -15,7 +15,7 @@ flowchart LR
 | `engine/` | What the laptop and the phone share, in Rust. `sync.rs` has the main rules, and `merge.rs` merges two versions of a note |
 | `cli/` | The `notetide` command, in Rust |
 | `android/` | [The Android app](android/README.md): screens in Kotlin in `app/`, and the calls into the engine in `native/` |
-| `tests/` | Tests of the server, and of the real command against the real server, running locally |
+| `tests/` | Tests of the server, and of the real command against the real server, running locally. `tests/bin/systemctl` stands in for systemd |
 | `docs/` | How each part works, and what is planned |
 | `site/` | The website, built with [Astro](https://astro.build). It is a separate Worker. To work on it, run `npm install` and `npm run dev` in that folder |
 
@@ -61,5 +61,5 @@ The local server has no encrypted connections. After changing `engine/src/live.r
 
 - **Server:** push to `main`. Cloudflare then runs the type checks and server tests, and deploys if they pass. It skips changes that only touch the website, the clients or the docs. To deploy by hand, run `npm run deploy`.
 - **Website:** `npm run deploy:site`. It also offers the Android app for download, so [build the app](android/README.md#build-and-install) first.
-- **Command:** `git pull`, `cargo install --path cli`, and `notetide install <folder>` again, which restarts it.
+- **Command:** `git pull`, `cargo install --path cli`, and `notetide connect <folder>` again, which puts the new version to use.
 - **Android app:** [build and install it](android/README.md#build-and-install) again.

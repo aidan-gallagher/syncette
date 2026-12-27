@@ -2,7 +2,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { link } from "./vault.ts";
@@ -11,8 +11,21 @@ import type { Connection } from "./vault.ts";
 const PROGRAM = "target/debug/notetide";
 execFileSync("cargo", ["build", "--quiet"], { stdio: "inherit" });
 
+/** Has a stand-in for `systemctl` first, and its own settings, so that tests leave this computer's own services alone. */
+const env = (config: string) => ({ ...process.env, PATH: `${resolve("tests/bin")}:${process.env.PATH}`, XDG_CONFIG_HOME: config });
+const noServices = mkdtempSync(join(tmpdir(), "notetide-config-"));
+
 const run = promisify(execFile);
-export const notetide = (...args: string[]) => run(PROGRAM, args);
+export const notetide = (...args: string[]) => run(PROGRAM, args, { env: env(noServices) });
+
+/** Runs the program with `--json`, and returns what it printed and the code that it ended with. */
+export async function json(args: string[], { config = noServices, cwd = tmpdir() } = {}) {
+	const { stdout, code } = await run(resolve(PROGRAM), [...args, "--json"], { env: env(config), cwd }).then(
+		({ stdout }) => ({ stdout, code: 0 }),
+		(error: { stdout: string; code: number }) => error,
+	);
+	return { ...(JSON.parse(stdout) as Record<string, any>), code } as Record<string, any> & { code: number };
+}
 
 const everyFolder: Folder[] = [];
 
@@ -22,6 +35,7 @@ export function cleanUp(): void {
 		folder.kill();
 		rmSync(folder.path, { recursive: true, force: true });
 	}
+	rmSync(noServices, { recursive: true, force: true });
 }
 
 /** A folder that syncs with the real program. */
@@ -38,7 +52,7 @@ export class Folder {
 	static async paired(vault: Connection, files: Record<string, string | Buffer> = {}, name = "Folder"): Promise<Folder> {
 		const folder = new Folder();
 		for (const [path, content] of Object.entries(files)) folder.write(path, content);
-		await notetide("pair", folder.path, await link(vault), "--name", name);
+		await notetide("connect", folder.path, await link(vault), "--name", name, "--no-background");
 		return folder;
 	}
 

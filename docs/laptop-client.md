@@ -70,13 +70,57 @@ A bug here can lose notes, so the client follows these rules:
 - **Let one program sync a folder at a time.** `sync` refuses to run while `watch` has the folder.
 - **Ignore the same files on every device.** The client reads `.notetideignore` first, and makes no difference between `Private/` and `private/`. If two devices made different rules, both sets count.
 
-## Sharing a vault with an AI agent
+## The command
 
-An agent often reads a note, works for a minute, and then writes the whole note back. If your edit reaches its folder in that minute, the agent overwrites it, and that looks like a deletion.
+Five commands cover everything: `connect`, `disconnect`, `add-device`, `remove-device` and `status`. [The README](../README.md#use-it) lists them.
 
-To avoid this, give the agent a folder of its own, and do not run `watch` there. Sync before and after its work instead:
+| Decision | Reason |
+|---|---|
+| One command connects any computer. | It tells a server's address from a link, so you do not have to know whether this computer is the first. |
+| `connect` also starts the background service. | When these were two commands, it was easy to forget the second and think that the notes were syncing. |
+| No command to sync now. | A connected folder always syncs. `notetide sync` exists for folders without the background service, but the help leaves it out. |
+| No command to pause. | Syncing costs next to nothing while nothing changes. |
+| Every error says what to do next. | Most mistakes come from running a command on the wrong computer, which no name can prevent. |
+
+systemd keeps the list of folders, as one service for each. `status` reads it from there. While a folder syncs, the client writes how it is going to `.notetide/status.json`, so that `status` can tell. `status` also looks through the folder itself, because an edit from a moment ago may not have been noticed yet.
+
+## For scripts and agents
+
+An agent that works in a connected folder only has to edit the files. To check on them, it can add `--json` to any command:
 
 ```bash
+notetide status --json
+```
+
+- **Results and errors** are both one JSON object on standard output. The exit code is 0 only if the command worked. `status` also works when a folder is not in sync, so look at its `state`.
+- **An error** has a code in `error` that stays the same between versions, a `message`, and what to do about it in `next`.
+- **Fields** can be added in later versions, but not renamed or removed.
+- **Questions** are only for people at a terminal. Otherwise, a command that lacks something fails and says what.
+- **Steps that are hard to undo** need `--yes`: removing a device, and disconnecting the last one.
+- **A server with a key** needs it in the variable `NOTETIDE_KEY`.
+
+`state` in `status` is one of these:
+
+| State | Meaning |
+|---|---|
+| `synced` | Everything is in sync |
+| `syncing` | Changes are on their way. `waiting` counts those that are not sent yet |
+| `problems` | Everything is in sync except the files in `problems` |
+| `offline` | The server cannot be reached. It is tried again |
+| `stopped` | The folder is connected, but does not sync in the background |
+| `removed` | Another device removed this one |
+| `not_connected` | The folder syncs in the background, but has no vault |
+| `missing` | The folder is gone |
+
+### If an agent and you edit the same note
+
+An agent often reads a note, works for a minute, and then writes the whole note back. If your edit reaches its folder in that minute, the agent overwrites it, and that looks like a deletion. The client keeps the overwritten version in `.notetide/trash`.
+
+If this happens often, give the agent a folder of its own that only syncs before and after its work:
+
+```bash
+notetide connect --no-background ~/agent-notes '<link>'  # once
+
 notetide sync ~/agent-notes
 # the agent works here
 notetide sync ~/agent-notes

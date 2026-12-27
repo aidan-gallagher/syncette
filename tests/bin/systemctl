@@ -1,0 +1,33 @@
+#!/usr/bin/env node
+// Stands in for systemd in tests. Runs a service as a plain process, and keeps its process ID in the test's own settings.
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+
+const [action, name] = process.argv.slice(2).filter((word) => !word.startsWith("--"));
+const units = `${process.env.XDG_CONFIG_HOME}/systemd/user`;
+const link = `${units}/default.target.wants/${name}`;
+const pid = `${process.env.XDG_CONFIG_HOME}/${name}.pid`;
+
+function stop() {
+	if (existsSync(pid)) process.kill(Number(readFileSync(pid, "utf8")), "SIGKILL");
+	rmSync(pid, { force: true });
+}
+
+if (action === "enable") {
+	mkdirSync(`${units}/default.target.wants`, { recursive: true });
+	if (!existsSync(link)) symlinkSync(`${units}/notetide@.service`, link);
+}
+if (action === "restart") {
+	stop();
+	const [, program] = readFileSync(`${units}/notetide@.service`, "utf8").match(/^ExecStart="(.*)" watch %f$/m);
+	const path = name.slice("notetide@".length, -".service".length).replaceAll("-", "/");
+	const folder = `/${path.replaceAll(/\\x(..)/g, (_, code) => String.fromCharCode(parseInt(code, 16)))}`;
+	const log = openSync(`${process.env.XDG_CONFIG_HOME}/log`, "a");
+	const child = spawn(program, ["watch", folder], { detached: true, stdio: ["ignore", log, log] });
+	writeFileSync(pid, String(child.pid));
+	child.unref();
+}
+if (action === "disable") {
+	stop();
+	rmSync(link);
+}

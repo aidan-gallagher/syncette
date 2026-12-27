@@ -1,6 +1,6 @@
 use std::fmt;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
 pub enum Error {
@@ -10,6 +10,14 @@ pub enum Error {
 	Removed,
 	/// The server only starts a vault for those who know its key.
 	NeedsKey,
+	/// The server has a first device already, so this one needs a link from a connected device.
+	NeedsLink,
+	/// The folder does not belong to a vault yet.
+	NotConnected(PathBuf),
+	/// The folder belongs to a vault, so it cannot join one.
+	AlreadyConnected(PathBuf),
+	/// Another process syncs the folder.
+	Busy(PathBuf),
 	/// The server refused a request, and said why.
 	Refused(String),
 	/// Something is wrong with the folder, or with what was asked.
@@ -29,6 +37,10 @@ impl fmt::Display for Error {
 			Self::Offline(why) => write!(f, "Cannot reach the server: {}", why.split(" (os error").next().unwrap_or(why)),
 			Self::Removed => write!(f, "This device was removed from the vault. To connect it again, make a new pairing link on another device"),
 			Self::NeedsKey => write!(f, "This server needs its key"),
+			Self::NeedsLink => write!(f, "This server already has your notes, so this device needs a link from one that is connected"),
+			Self::NotConnected(folder) => write!(f, "{} is not connected yet", folder.display()),
+			Self::AlreadyConnected(folder) => write!(f, "{} is connected already", folder.display()),
+			Self::Busy(folder) => write!(f, "Another notetide already syncs {}", folder.display()),
 			Self::Refused(why) | Self::Local(why) => write!(f, "{why}"),
 		}
 	}

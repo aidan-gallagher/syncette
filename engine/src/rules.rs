@@ -53,7 +53,11 @@ pub fn conflict_path(path: &str) -> String {
 
 /// The time in UTC, in a way that every system allows in file names.
 pub fn stamp() -> String {
-	let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
+	utc(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())).replace(':', "")
+}
+
+/// Writes seconds since 1970 as a date and time, such as 2026-12-31 23:59:59.
+pub fn utc(seconds: u64) -> String {
 	let (days, time) = ((seconds / 86400) as i64, seconds % 86400);
 	// From "chrono-Compatible Low-Level Date Algorithms", by Howard Hinnant.
 	let shifted = days + 719_468;
@@ -65,7 +69,7 @@ pub fn stamp() -> String {
 	let day = day_of_year - (153 * month + 2) / 5 + 1;
 	let month = if month < 10 { month + 3 } else { month - 9 };
 	let year = year_of_era + era * 400 + i64::from(month <= 2);
-	format!("{year}-{month:02}-{day:02} {:02}{:02}{:02}", time / 3600, time / 60 % 60, time % 60)
+	format!("{year}-{month:02}-{day:02} {:02}:{:02}:{:02}", time / 3600, time / 60 % 60, time % 60)
 }
 
 /// What a folder's ignore file says.

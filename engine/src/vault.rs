@@ -1,7 +1,10 @@
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, TryLockError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::sleep;
+use std::time::Duration;
 
 use url::{Url, form_urlencoded};
 
@@ -9,7 +12,7 @@ use crate::folder::{Folder, OWN_FOLDER};
 use crate::live::Event;
 use crate::report::Report;
 use crate::server::{self, Access, Device, Server};
-use crate::state::State;
+use crate::state::{Record, State};
 use crate::sync::Syncer;
 use crate::watch::{Look, watch};
 use crate::{Error, Result};
@@ -41,7 +44,7 @@ pub fn create(place: &Place, server: &str, key: Option<&str>, device: &str) -> R
 
 /// Connects a folder to a vault, with a pairing link from another device. Creates the folder if needed.
 pub fn pair(place: &Place, link: &str, device: &str) -> Result<()> {
-	let invalid = || Error::Local("This is not a pairing link. Make one with \"notetide invite\" on a device that is connected".into());
+	let invalid = || Error::Local("This is not a pairing link. To get one, run \"notetide add-device\" on a computer that is connected".into());
 	let server = server::origin(link).map_err(|_| invalid())?;
 	let url = Url::parse(link).map_err(|_| invalid())?;
 	let values: Vec<_> = form_urlencoded::parse(url.fragment().unwrap_or_default().as_bytes()).collect();
@@ -61,9 +64,10 @@ fn connect(place: &Place, access: impl FnOnce() -> Result<Access>) -> Result<()>
 		return Err(Error::Local(format!("This folder is inside {}, which is connected already", outer.display())));
 	}
 	Folder::open(folder)?;
-	let state = State::open(&place.state)?;
-	if state.access()?.is_some() {
-		return Err(Error::Local(format!("{} is connected already", folder.display())));
+	let mut state = State::open(&place.state)?;
+	// A device that was removed from its vault may join again.
+	if let Some(old) = state.access()? && !matches!(Server::new(old).devices(), Err(Error::Removed)) {
+		return Err(Error::AlreadyConnected(folder.clone()));
 	}
 	state.set_access(&access()?)
 }
@@ -73,13 +77,79 @@ fn full_path(folder: &Path) -> Result<PathBuf> {
 }
 
 fn open_state(Place { folder, state }: &Place) -> Result<(State, Server)> {
-	let not_connected = || Error::Local(format!("{} is not connected. Use \"notetide create\" or \"notetide pair\" first", folder.display()));
+	let not_connected = || Error::NotConnected(folder.clone());
 	if !state.join("state.db").exists() {
 		return Err(not_connected());
 	}
 	let state = State::open(state)?;
 	let server = Server::new(state.access()?.ok_or_else(not_connected)?);
 	Ok((state, server))
+}
+
+/// Makes sure that nothing else syncs the folder, until the file is dropped.
+fn lock(place: &Place) -> Result<File> {
+	let path = place.state.join("lock");
+	let lock = File::create(&path).map_err(|error| Error::at(&path, &error))?;
+	// `is_syncing` can hold it for a moment.
+	for _ in 0..5 {
+		match lock.try_lock() {
+			Err(TryLockError::WouldBlock) => sleep(Duration::from_millis(20)),
+			// Android has no locks. The app there has to see to it that it syncs only once at a time.
+			Err(TryLockError::Error(error)) if error.kind() != ErrorKind::Unsupported => return Err(Error::at(&path, &error)),
+			_ => return Ok(lock),
+		}
+	}
+	Err(Error::Busy(place.folder.clone()))
+}
+
+/// Whether a process has the folder open to sync it.
+pub fn is_syncing(place: &Place) -> bool {
+	File::open(place.state.join("lock")).is_ok_and(|lock| matches!(lock.try_lock(), Err(TryLockError::WouldBlock)))
+}
+
+/// Counts the files that changed here since they were last sent. Looks for itself, so it also knows what the process that syncs has yet to notice.
+pub fn waiting(place: &Place) -> Result<usize> {
+	let (state, _) = open_state(place)?;
+	let folder = Folder::open(&full_path(&place.folder)?)?;
+	let scan = folder.scan(&folder.rules()?)?;
+	let records: HashMap<_, _> = state.records().values().map(|record| (record.path.as_str(), record)).collect();
+	let mut count = 0;
+	for (path, stat) in &scan.files {
+		let is_sent = records.get(path.as_str()).is_some_and(|record| {
+			let is_seen = record.seen.as_ref().filter(|(seen, _)| seen == stat);
+			let hash = is_seen.map(|(_, hash)| hash.clone()).or_else(|| folder.hash(path).ok().flatten().map(|(_, hash)| hash));
+			record.agreed_path == *path && hash.is_some() && hash == record.hash
+		});
+		count += usize::from(!is_sent);
+	}
+	// What is not here any more was deleted, unless it is only out of reach.
+	let is_gone = |record: &&Record| record.hash.is_some() && fs::symlink_metadata(folder.full(&record.path)).is_err_and(|error| error.kind() == ErrorKind::NotFound);
+	Ok(count + state.records().values().filter(is_gone).count())
+}
+
+/// Takes this device off the vault's list, and forgets the vault. The files and the trash stay.
+/// With `even_offline`, the device stays on the list if the server cannot be reached.
+pub fn disconnect(place: &Place, even_offline: bool) -> Result<()> {
+	let connection = Connection::open(place)?;
+	let _lock = lock(place)?;
+	match connection.leave() {
+		Err(Error::Offline(_)) if even_offline => {}
+		Ok(()) | Err(Error::Removed) => {}
+		Err(error) => return Err(error),
+	}
+	for name in ["state.db-wal", "state.db-shm", "state.db", "lock"] {
+		let path = place.state.join(name);
+		match fs::remove_file(&path) {
+			Err(error) if error.kind() != ErrorKind::NotFound => return Err(Error::at(&path, &error)),
+			_ => {}
+		}
+	}
+	let _ = fs::remove_dir_all(place.state.join("tmp"));
+	// Leaves nothing behind, unless there is something in the trash.
+	if !place.state.join("trash").exists() && fs::remove_file(place.state.join(".gitignore")).is_ok() {
+		let _ = fs::remove_dir(&place.state);
+	}
+	Ok(())
 }
 
 /// The connection of a folder to its vault. Works while another process syncs the folder.
@@ -107,8 +177,23 @@ impl Connection {
 
 	/// Removes this device itself.
 	pub fn leave(&self) -> Result<()> {
-		// A token starts with the ID of its device.
-		self.0.remove_device(self.0.access().token.split('.').next().unwrap_or_default())
+		self.0.remove_device(self.device())
+	}
+
+	/// The ID of this device.
+	pub fn device(&self) -> &str {
+		// A token starts with it.
+		self.0.access().token.split('.').next().unwrap_or_default()
+	}
+
+	pub fn server(&self) -> &str {
+		&self.0.access().server
+	}
+
+	/// Whether a server's address or a pairing link belongs to this vault.
+	pub fn leads_to(&self, address: &str) -> bool {
+		let vault = Url::parse(address).ok().and_then(|url| form_urlencoded::parse(url.fragment()?.as_bytes()).find(|(key, _)| key == "vault").map(|(_, vault)| vault.into_owned()));
+		server::origin(address).is_ok_and(|server| server == self.server()) && vault.is_none_or(|vault| vault == self.0.access().vault)
 	}
 }
 
@@ -126,14 +211,7 @@ impl Vault {
 	pub fn open(place: &Place, report: impl FnMut(Report) + Send + 'static) -> Result<Self> {
 		let root = full_path(&place.folder)?;
 		let (state, server) = open_state(place)?;
-		let path = place.state.join("lock");
-		let lock = File::create(&path).map_err(|error| Error::at(&path, &error))?;
-		match lock.try_lock() {
-			Err(TryLockError::WouldBlock) => return Err(Error::Local(format!("Another notetide already syncs {}", root.display()))),
-			// Android has no locks. The app there has to see to it that it syncs only once at a time.
-			Err(TryLockError::Error(error)) if error.kind() != ErrorKind::Unsupported => return Err(Error::at(&path, &error)),
-			_ => {}
-		}
+		let lock = lock(place)?;
 		let folder = Folder::open(&root)?;
 		folder.clean();
 		Ok(Self { syncer: Syncer::new(folder, state, server.clone(), Box::new(report)), server, root, events: mpsc::channel(), _lock: lock })
@@ -143,6 +221,11 @@ impl Vault {
 	pub fn sync(&mut self) -> Result<bool> {
 		self.syncer.forget_remote();
 		self.syncer.sync()
+	}
+
+	/// The files that could not sync the last time, with the reason.
+	pub fn problems(&self) -> &BTreeMap<String, String> {
+		self.syncer.problems()
 	}
 
 	/// Syncs at every change, here or on another device, until it is told to stop or cannot go on.

@@ -40,6 +40,8 @@ pub struct Syncer {
 	report: Box<dyn FnMut(Report) + Send>,
 	/// Problems are reported once, not at every sync.
 	told: HashSet<Report>,
+	/// What could not sync the last time, and why.
+	problems: BTreeMap<String, String>,
 }
 
 /// The files of the folder as they are in this round.
@@ -75,7 +77,7 @@ enum Source {
 
 impl Syncer {
 	pub fn new(folder: Folder, state: State, server: Server, report: Box<dyn FnMut(Report) + Send>) -> Self {
-		Self { folder, state, server, remote: None, arrivals: HashMap::new(), report, told: HashSet::new() }
+		Self { folder, state, server, remote: None, arrivals: HashMap::new(), report, told: HashSet::new(), problems: BTreeMap::new() }
 	}
 
 	pub fn report(&mut self, report: Report) {
@@ -95,11 +97,17 @@ impl Syncer {
 		}
 	}
 
+	/// The files that could not sync the last time, with the reason.
+	pub fn problems(&self) -> &BTreeMap<String, String> {
+		&self.problems
+	}
+
 	/// Syncs everything once. Returns false if some files have to be tried again later.
 	pub fn sync(&mut self) -> Result<bool> {
 		if self.remote.is_none() {
 			self.remote = Some(self.server.list()?.into_iter().map(|file| (file.id.clone(), file)).collect());
 		}
+		self.problems.clear();
 		let mut failed = HashSet::new();
 		let mut is_done = true;
 		// The rules come first, so that nothing is sent that a rule from another device keeps private.
@@ -684,6 +692,9 @@ impl Syncer {
 	}
 
 	fn tell_once(&mut self, report: Report) {
+		if let Report::Problem { path, message } = &report {
+			self.problems.insert(path.clone(), message.clone());
+		}
 		if self.told.insert(report.clone()) {
 			self.report(report);
 		}
