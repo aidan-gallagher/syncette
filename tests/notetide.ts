@@ -1,0 +1,93 @@
+import { execFile, execFileSync, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+
+import { link } from "./vault.ts";
+import type { Connection } from "./vault.ts";
+
+const PROGRAM = "target/debug/notetide";
+execFileSync("cargo", ["build", "--quiet"], { stdio: "inherit" });
+
+const run = promisify(execFile);
+export const notetide = (...args: string[]) => run(PROGRAM, args);
+
+const everyFolder: Folder[] = [];
+
+/** Stops everything that a test file started, and removes its folders. */
+export function cleanUp(): void {
+	for (const folder of everyFolder) {
+		folder.kill();
+		rmSync(folder.path, { recursive: true, force: true });
+	}
+}
+
+/** A folder that syncs with the real program. */
+export class Folder {
+	readonly path = mkdtempSync(join(tmpdir(), "notetide-"));
+	/** What `watch` printed. */
+	log = "";
+	private process: ChildProcess | undefined;
+
+	constructor() {
+		everyFolder.push(this);
+	}
+
+	static async paired(vault: Connection, files: Record<string, string | Buffer> = {}, name = "Folder"): Promise<Folder> {
+		const folder = new Folder();
+		for (const [path, content] of Object.entries(files)) folder.write(path, content);
+		await notetide("pair", folder.path, await link(vault), "--name", name);
+		return folder;
+	}
+
+	full = (path: string) => join(this.path, path);
+	has = (path: string) => existsSync(this.full(path));
+	read = (path: string) => readFileSync(this.full(path), "utf8");
+
+	write(path: string, content: string | Buffer): void {
+		mkdirSync(dirname(this.full(path)), { recursive: true });
+		writeFileSync(this.full(path), content);
+	}
+
+	move(from: string, to: string): void {
+		mkdirSync(dirname(this.full(to)), { recursive: true });
+		renameSync(this.full(from), this.full(to));
+	}
+
+	delete = (path: string) => rmSync(this.full(path), { recursive: true });
+
+	/** Every file but the hidden ones, with its content. */
+	files(folder = ""): Record<string, string> {
+		const entries = readdirSync(this.full(folder), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+		const paths = entries.map((entry) => join(entry.parentPath, entry.name).slice(this.path.length + 1));
+		return Object.fromEntries(paths.filter((path) => folder !== "" || !/(^|\/)\./.test(path)).sort().map((path) => [path, this.read(path)]));
+	}
+
+	trash = () => (this.has(".notetide/trash") ? Object.values(this.files(".notetide/trash")) : []);
+
+	/** Returns what the program printed. */
+	sync = async () => (await notetide("sync", this.path)).stdout;
+
+	watch(): void {
+		const child = spawn(PROGRAM, ["watch", this.path]);
+		this.process = child;
+		for (const output of [child.stdout, child.stderr]) output.on("data", (data) => (this.log += String(data)));
+	}
+
+	get pid(): number | undefined {
+		return this.process?.pid;
+	}
+
+	/** The code that `watch` ended with, or null while it runs. */
+	get exitCode(): number | null | undefined {
+		return this.process?.exitCode;
+	}
+
+	/** Stops `watch` at once, as a power cut would. */
+	kill(): void {
+		this.process?.kill("SIGKILL");
+		this.process = undefined;
+	}
+}

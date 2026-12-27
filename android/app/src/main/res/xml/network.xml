@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+	<base-config cleartextTrafficPermitted="false">
+		<trust-anchors>
+			<certificates src="system" />
+			<!-- Certificates that you added yourself, for example for a company network. -->
+			<certificates src="user" />
+		</trust-anchors>
+	</base-config>
+</network-security-config>

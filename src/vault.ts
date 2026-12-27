@@ -1,0 +1,288 @@
+import { DurableObject } from "cloudflare:workers";
+
+import { isSyncable, REMOVED, withSuffix } from "./protocol.ts";
+import type { Call, CallReply, Change, Device, FileInfo, ServerMessage, SetReply, Version } from "./protocol.ts";
+import { serverAuth } from "./server.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long old versions and deleted files are kept. */
+const KEEP_MS = 30 * DAY_MS;
+/** How long content stays that no file or version has. A device may be about to fetch it, or to save the file it uploaded it for. */
+const UNUSED_MS = DAY_MS;
+/** While one device keeps saving a file, a version is kept only this often. */
+const VERSION_EVERY_MS = 10 * 60_000;
+/** The bucket deletes at most this many files at once. */
+const MAX_REMOVED = 1000;
+const SEEN_EVERY_MS = 60_000;
+/** Devices ping every 20 seconds. One that lost its network without saying so goes quiet, but its socket can stay open for minutes. */
+const ONLINE_MS = 45_000;
+
+type FileRow = { id: string; path: string; version: number; hash: string | null };
+type VersionRow = { version: number; device: string; time: number; hash: string | null };
+
+/** One vault: the list of its files, and the devices that may open it. Callers have to check a device's token first. */
+export class FileVault extends DurableObject<Cloudflare.Env> {
+	/** Resolves once the bucket has removed what it was last asked to. */
+	private removal: Promise<unknown> = Promise.resolve();
+
+	constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
+		super(ctx, env);
+		// `deleted` is when that happened, or 0 for a file that exists. A file that was deleted long ago has no path.
+		// `replaced` is when the next version came, or 0 for the present one.
+		ctx.storage.sql.exec(`
+			CREATE TABLE IF NOT EXISTS files (
+				id TEXT PRIMARY KEY, path TEXT NOT NULL, version INTEGER NOT NULL, hash TEXT, deleted INTEGER NOT NULL DEFAULT 0
+			);
+			CREATE UNIQUE INDEX IF NOT EXISTS paths ON files (path) WHERE deleted = 0;
+			CREATE INDEX IF NOT EXISTS hashes ON files (hash);
+			CREATE TABLE IF NOT EXISTS versions (
+				id TEXT, version INTEGER, path TEXT NOT NULL, hash TEXT, device TEXT NOT NULL, time INTEGER NOT NULL, replaced INTEGER NOT NULL DEFAULT 0,
+				PRIMARY KEY (id, version)
+			) WITHOUT ROWID;
+			CREATE INDEX IF NOT EXISTS version_hashes ON versions (hash);
+			CREATE TABLE IF NOT EXISTS contents (hash TEXT PRIMARY KEY, used INTEGER NOT NULL);
+			CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, added INTEGER NOT NULL, seen INTEGER NOT NULL);
+			CREATE TABLE IF NOT EXISTS used_invites (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+		`);
+		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+	}
+
+	addDevice(name: string): string {
+		const id = crypto.randomUUID();
+		const now = Date.now();
+		this.ctx.storage.sql.exec("INSERT INTO devices VALUES (?, ?, ?, ?)", id, name, now, now);
+		return id;
+	}
+
+	/** Removes a device that has never connected. Returns false if it has. */
+	removeUnused(id: string): boolean {
+		return this.ctx.storage.sql.exec("DELETE FROM devices WHERE id = ? AND seen = added", id).rowsWritten > 0;
+	}
+
+	/** Adds a device by invitation. Returns undefined if the invitation was used before. */
+	join(invite: { id: string; expires: number }, name: string): string | undefined {
+		const { sql } = this.ctx.storage;
+		sql.exec("DELETE FROM used_invites WHERE expires < ?", Date.now());
+		const { rowsWritten } = sql.exec("INSERT OR IGNORE INTO used_invites VALUES (?, ?)", invite.id, invite.expires);
+		return rowsWritten > 0 ? this.addDevice(name) : undefined;
+	}
+
+	/** Returns false if the device was removed. Call before the device stores content or asks for it. */
+	async hasDevice(device: string): Promise<boolean> {
+		// Content that is uploaded again must not be caught by a removal that is still running.
+		await this.removal;
+		return this.see(device);
+	}
+
+	/** Notes that the bucket has this content. */
+	addContent(hash: string): void {
+		this.touch(hash, Date.now());
+	}
+
+	/** Returns undefined if the device was removed. */
+	async call(device: string, call: Call): Promise<CallReply | undefined> {
+		return this.see(device) ? await this.answer(call, device) : undefined;
+	}
+
+	/** Opens a live connection for the device in the `Device` header. */
+	override fetch(request: Request): Response {
+		const device = request.headers.get("Device") ?? "";
+		if (!this.see(device, 0)) return new Response("This device was removed", { status: 401 });
+		const pair = new WebSocketPair();
+		this.ctx.acceptWebSocket(pair[1], [device]);
+		return new Response(null, { status: 101, webSocket: pair[0] });
+	}
+
+	/** Devices only listen. Their pings are answered without waking this object. */
+	override webSocketMessage(): void {}
+
+	override webSocketClose(socket: WebSocket): void {
+		this.see(this.ctx.getTags(socket)[0]!, 0);
+	}
+
+	private async answer(call: Call, device: string): Promise<CallReply> {
+		try {
+			switch (call.type) {
+				case "list":
+					return { result: this.list() };
+				case "set":
+					return { result: this.set(call.request!, device) };
+				case "versions":
+					return { result: this.versions(String(call.request)) };
+				case "invite":
+					return { result: await this.invite(this.ctx.id.name!) };
+				case "inviteVault": {
+					// The vault starts to exist when a device joins it.
+					const vault = crypto.randomUUID();
+					return { result: { vault, code: await this.invite(vault) } };
+				}
+				case "devices":
+					return { result: this.devices() };
+				case "removeDevice":
+					this.removeDevice(String(call.request));
+					return { result: null };
+				case "renameDevice":
+					this.ctx.storage.sql.exec("UPDATE devices SET name = ? WHERE id = ?", deviceName(call.request), device);
+					return { result: null };
+				default:
+					return { error: "The server does not know this request. Update the server" };
+			}
+		} catch (error) {
+			return { error: error instanceof Error ? error.message : String(error) };
+		}
+	}
+
+	private async invite(vault: string): Promise<string> {
+		return await (await serverAuth(this.env, this.ctx.exports)).invite(vault);
+	}
+
+	/** Notes that a device is in use. Returns false if it was removed. */
+	private see(device: string, everyMs = SEEN_EVERY_MS): boolean {
+		const { sql } = this.ctx.storage;
+		const [found] = sql.exec<{ added: number; seen: number }>("SELECT added, seen FROM devices WHERE id = ?", device);
+		if (!found) return false;
+		const now = Math.max(Date.now(), found.added + 1);
+		if (found.seen === found.added || now - found.seen >= everyMs) sql.exec("UPDATE devices SET seen = ? WHERE id = ?", now, device);
+		return true;
+	}
+
+	private devices(): Device[] {
+		type Row = { id: string; name: string; added: number; seen: number };
+		return [...this.ctx.storage.sql.exec<Row>("SELECT id, name, added, seen FROM devices ORDER BY added")].map((row) => {
+			const sockets = this.ctx.getWebSockets(row.id).filter((socket) => socket.readyState === WebSocket.OPEN);
+			const pings = sockets.map((socket) => this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0);
+			const seen = Math.max(row.seen, ...pings);
+			return { ...row, seen, online: sockets.length > 0 && Date.now() - seen < ONLINE_MS };
+		});
+	}
+
+	private removeDevice(id: string): void {
+		this.ctx.storage.sql.exec("DELETE FROM devices WHERE id = ?", id);
+		for (const socket of this.ctx.getWebSockets(id)) socket.close(REMOVED, "This device was removed");
+	}
+
+	/** Includes deleted files. Also clears out what is old, because this reads every file anyway. */
+	private list(): FileInfo[] {
+		const { sql } = this.ctx.storage;
+		const old = Date.now() - KEEP_MS;
+		sql.exec("UPDATE files SET path = '' WHERE deleted BETWEEN 1 AND ? AND path != ''", old);
+		sql.exec("DELETE FROM versions WHERE (replaced BETWEEN 1 AND ?) OR (hash IS NULL AND time <= ?)", old, old);
+		this.removeUnusedContents();
+		return [...sql.exec<FileRow>("SELECT id, path, version, hash FROM files")];
+	}
+
+	private removeUnusedContents(): void {
+		// Forgotten first. If this is interrupted, some content stays in the bucket for good, but none is missing that should be there.
+		const removed = this.ctx.storage.sql.exec<{ hash: string }>(
+			`DELETE FROM contents WHERE hash IN (
+				SELECT hash FROM contents WHERE used <= ?
+				AND NOT EXISTS (SELECT 1 FROM files WHERE files.hash = contents.hash)
+				AND NOT EXISTS (SELECT 1 FROM versions WHERE versions.hash = contents.hash)
+				LIMIT ?
+			) RETURNING hash`,
+			Date.now() - UNUSED_MS,
+			MAX_REMOVED,
+		);
+		const keys = [...removed].map(({ hash }) => contentKey(this.ctx.id.name!, hash));
+		if (keys.length === 0) return;
+		this.removal = Promise.all([this.removal, this.env.FILES.delete(keys)]).catch((error: unknown) => console.error(error));
+	}
+
+	private set(change: Change, device: string): SetReply {
+		const { sql } = this.ctx.storage;
+		const { id, hash, path: wanted, version } = change;
+		if (typeof id !== "string" || !/^[\w-]{1,64}$/.test(id)) throw new Error("Invalid file ID");
+		if (!isSyncable(wanted)) throw new Error(`Cannot sync path: ${String(wanted)}`);
+		if (hash !== null && !isHash(hash)) throw new Error("Invalid hash");
+
+		const [current] = sql.exec<FileRow>("SELECT id, path, version, hash FROM files WHERE id = ?", id);
+		if (version !== (current?.version ?? 0)) return { saved: false, file: current ?? null };
+		if (hash === null && !current) return { saved: true, file: null };
+		const other = hash === null ? undefined : this.fileAt(wanted);
+		if (other && !current) return { saved: false, file: null, taken: other };
+
+		const now = Date.now();
+		// Noting its use also keeps the content from being removed as unused while this is saved.
+		if (hash !== null && !this.touchExisting(hash, now)) return { saved: false, file: current ?? null, needsContent: true };
+		const isFree = !other || other.id === id;
+		const path = hash === null ? current!.path : isFree ? wanted : freePath(wanted, (candidate) => this.fileAt(candidate) !== undefined);
+		if (current && path === current.path && hash === current.hash) return { saved: true, file: current };
+
+		const file: FileInfo = { id, path, version: version + 1, hash };
+		this.ctx.storage.transactionSync(() => {
+			sql.exec(
+				`INSERT INTO files (id, path, version, hash, deleted) VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT (id) DO UPDATE SET path = excluded.path, version = excluded.version, hash = excluded.hash, deleted = excluded.deleted`,
+				id,
+				path,
+				file.version,
+				hash,
+				hash === null ? now : 0,
+			);
+			this.addVersion(file, device, now);
+		});
+		this.broadcast({ type: "file", file }, device);
+		return { saved: true, file };
+	}
+
+	/** Adds a version, and drops the one before it if the same device made both, and an earlier one, within a short time. */
+	private addVersion({ id, path, version, hash }: FileInfo, device: string, now: number): void {
+		const { sql } = this.ctx.storage;
+		const [last, earlier] = [...sql.exec<VersionRow>("SELECT version, device, time, hash FROM versions WHERE id = ? ORDER BY version DESC LIMIT 2", id)];
+		const isSoon = (before: VersionRow | undefined, time: number) => before?.device === device && time - before.time < VERSION_EVERY_MS;
+		if (last && hash !== null && isSoon(last, now) && isSoon(earlier, last.time)) {
+			sql.exec("DELETE FROM versions WHERE id = ? AND version = ?", id, last.version);
+			if (last.hash !== null) this.touchExisting(last.hash, now);
+		} else if (last) {
+			sql.exec("UPDATE versions SET replaced = ? WHERE id = ? AND version = ?", now, id, last.version);
+		}
+		sql.exec("INSERT INTO versions (id, version, path, hash, device, time) VALUES (?, ?, ?, ?, ?, ?)", id, version, path, hash, device, now);
+	}
+
+	private versions(id: string): Version[] {
+		return [
+			...this.ctx.storage.sql.exec<Version & Record<string, SqlStorageValue>>(
+				`SELECT versions.id, path, version, hash, COALESCE(devices.name, 'A removed device') AS device, time
+				FROM versions LEFT JOIN devices ON devices.id = versions.device WHERE versions.id = ? ORDER BY version DESC`,
+				id,
+			),
+		];
+	}
+
+	private fileAt(path: string): FileInfo | undefined {
+		return [...this.ctx.storage.sql.exec<FileRow>("SELECT id, path, version, hash FROM files WHERE path = ? AND deleted = 0", path)][0];
+	}
+
+	private touch(hash: string, now: number): void {
+		this.ctx.storage.sql.exec("INSERT INTO contents VALUES (?, ?) ON CONFLICT (hash) DO UPDATE SET used = excluded.used", hash, now);
+	}
+
+	/** Returns false if the bucket does not have this content. */
+	private touchExisting(hash: string, now: number): boolean {
+		return this.ctx.storage.sql.exec("UPDATE contents SET used = ? WHERE hash = ?", now, hash).rowsWritten > 0;
+	}
+
+	/** Tells every device but the one that made the change. */
+	private broadcast(message: ServerMessage, device: string): void {
+		const data = JSON.stringify(message);
+		for (const socket of this.ctx.getWebSockets()) {
+			if (socket.readyState === WebSocket.OPEN && this.ctx.getTags(socket)[0] !== device) socket.send(data);
+		}
+	}
+}
+
+/** Where the bucket keeps a file's content. */
+export const contentKey = (vault: string, hash: string): string => `${vault}/files/${hash}`;
+
+export const isHash = (hash: unknown): hash is string => typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash);
+
+function freePath(path: string, isTaken: (path: string) => boolean): string {
+	for (let number = 2; ; number++) {
+		const candidate = withSuffix(path, String(number));
+		if (!isTaken(candidate)) return candidate;
+	}
+}
+
+export function deviceName(name: unknown): string {
+	return (typeof name === "string" && name.trim().slice(0, 60)) || "Unnamed device";
+}

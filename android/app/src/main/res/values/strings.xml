@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="app">Notetide</string>
+	<string name="tile">Sync notes</string>
+	<string name="watcher">Syncs your notes while you use Obsidian, or another app that you choose. Android tells Notetide which app is in front. Notetide cannot read what is on the screen.</string>
+</resources>

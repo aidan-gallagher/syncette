@@ -1,0 +1,47 @@
+package app.notetide
+
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
+import java.io.File
+
+const val OBSIDIAN = "md.obsidian"
+/** How deep to look for vaults in the phone's storage. */
+private const val DEPTH = 4
+
+/** What the user chose. */
+class Settings(context: Context) {
+	private val saved = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+	/** The folder that is connected, if one is. */
+	var folder: String?
+		get() = saved.getString("folder", null)
+		set(value) = saved.edit().putString("folder", value).apply()
+
+	/** The apps that notes sync for. */
+	var apps: Set<String>
+		get() = saved.getStringSet("apps", null) ?: setOf(OBSIDIAN)
+		set(value) = saved.edit().putStringSet("apps", value).apply()
+}
+
+/** Folders that Obsidian has opened as a vault. */
+fun findVaults(root: File = Environment.getExternalStorageDirectory()): List<String> =
+	root.walkTopDown().maxDepth(DEPTH).onEnter { it == root || (!it.name.startsWith(".") && it.name != "Android") }
+		.filter { it.isDirectory && File(it, ".obsidian").isDirectory }.map { it.path }.toList()
+
+/** The path of a folder that was chosen in Android's own screen, which names it in another way. Returns null if it has none. */
+fun pathOf(chosen: Uri): String? {
+	val (volume, path) = DocumentsContract.getTreeDocumentId(chosen).split(":", limit = 2).takeIf { it.size == 2 } ?: return null
+	if (path.isEmpty() || path.startsWith("/")) return null
+	val root = if (volume == "primary") Environment.getExternalStorageDirectory() else File("/storage", volume)
+	return File(root, path).takeIf { it.isDirectory }?.path
+}
+
+/** The link behind the button on the pairing page. Browsers only pass on links to the app if they do not start with https. */
+fun webLink(link: String): String {
+	val rest = link.trim().removePrefix("notetide://")
+	if (rest == link.trim()) return rest
+	val isLocal = Regex("^(localhost|127\\.0\\.0\\.1)[:/]").containsMatchIn(rest)
+	return (if (isLocal) "http://" else "https://") + rest
+}

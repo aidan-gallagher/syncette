@@ -1,0 +1,22 @@
+//! Keeps a folder in sync with a Notetide server.
+
+mod error;
+mod folder;
+mod live;
+mod merge;
+mod report;
+mod rules;
+mod server;
+mod state;
+mod sync;
+mod vault;
+mod watch;
+
+pub use error::Error;
+pub use report::Report;
+pub use rules::IGNORE_FILE;
+pub use server::Device;
+pub use vault::{Connection, Controls, Place, Vault, create, pair};
+pub use watch::Look;
+
+pub type Result<T> = std::result::Result<T, Error>;

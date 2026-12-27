@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notetide</title>
+<meta name="description" content="Keeps a folder of notes the same on your laptop and phone, through a server you own.">
+<style>
+	:root { color-scheme: light dark; --line: light-dark(#d9dde3, #343a42); --soft: light-dark(#f4f6f8, #1d2126); --link: light-dark(#0b5cad, #7db8f5); }
+	body { max-width: 42rem; margin: 0 auto; padding: 3rem 1.25rem; font: 1.05rem/1.6 system-ui, sans-serif; color: light-dark(#1b1f24, #e6e9ed); background: light-dark(#fff, #14171a); }
+	h1 { margin: 0; font-size: 2.2rem; line-height: 1.2; }
+	h2 { margin: 3rem 0 .5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); font-size: 1.35rem; }
+	.lead { margin-top: .5rem; font-size: 1.25rem; }
+	a { color: var(--link); }
+	li { margin: .4rem 0; }
+	code { font: .92em/1.5 ui-monospace, monospace; }
+	:not(pre) > code { padding: .1em .35em; border-radius: 4px; background: var(--soft); }
+	pre { overflow-x: auto; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+</style>
+
+<h1>Notetide</h1>
+<p class="lead">Keeps a folder of notes the same on your laptop and phone, through a server you own.</p>
+<ul>
+	<li><strong>Use any editor.</strong> Notes are ordinary files, so <a href="https://obsidian.md">Obsidian</a>, VS Code and others all work.</li>
+	<li><strong>Edit offline.</strong> Changes from different devices are merged when you are back online.</li>
+	<li><strong>Keep it yours.</strong> The server runs in your own Cloudflare account.</li>
+</ul>
+<p>Notetide is an early version, without end-to-end encryption. Try it on a test folder first, and keep a backup.</p>
+
+<h2>1. Start your server</h2>
+<p>You need <a href="https://nodejs.org">Node.js</a> 22.18 or later, and a Cloudflare account with <a href="https://dash.cloudflare.com/?to=/:account/r2/overview">R2 storage turned on</a>.</p>
+<pre><code>git clone https://github.com/aidan-gallagher/notetide
+cd notetide
+npm install
+npm run deploy</code></pre>
+<p>The last command prints your server's address. Do step 2 straight away, because the server accepts the first device that asks.</p>
+
+<h2>2. Connect your laptop</h2>
+<p>This works on Linux, and needs <a href="https://rustup.rs">Rust</a>. In the same folder, run:</p>
+<pre><code>cargo install --path cli
+notetide create ~/notes https://notetide.&lt;your subdomain&gt;.workers.dev
+notetide install ~/notes</code></pre>
+<p>Use your own notes folder and server address. Your notes now sync in the background, also after you restart the laptop.</p>
+
+<h2>3. Connect your phone</h2>
+<ol>
+	<li>Install <strong>Notetide</strong> from the app store. It needs Android 11 or later.</li>
+	<li>Open it, let it use your files, and choose your notes folder.</li>
+	<li>On your laptop, run <code>notetide invite ~/notes</code>, and scan the code with the phone's camera.</li>
+	<li>Press <strong>Open the Notetide app</strong> on the page that opens, then <strong>Connect</strong>.</li>
+	<li>Press <strong>Open Accessibility</strong>, and turn on Notetide. This tells it when you open Obsidian.</li>
+</ol>
+<p>Your notes sync while Obsidian is open, and once more after you leave. You can also press <strong>Sync now</strong>.</p>
+<p>The notes folder has to be in the phone's shared storage, such as <code>Documents</code>. In Obsidian, choose this when you create the vault.</p>
+
+<h2>Add another laptop</h2>
+<p>Run <code>notetide invite ~/notes</code> on the first one. It shows the command to run on the other.</p>
+
+<h2>More</h2>
+<p><a href="https://github.com/aidan-gallagher/notetide">Code and documentation on GitHub</a></p>
+</html>

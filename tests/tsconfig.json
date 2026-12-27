@@ -1,0 +1,18 @@
+{
+	"extends": "../tsconfig.json",
+	"compilerOptions": {
+		"lib": [
+			"es2024",
+			"dom",
+			"dom.iterable"
+		],
+		"types": [
+			"node"
+		]
+	},
+	"include": [
+		".",
+		"../scripts",
+		"../src/protocol.ts"
+	]
+}
