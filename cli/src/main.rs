@@ -23,7 +23,7 @@ use status::{Look, Notes};
 const DO_NOT_RESTART: u8 = 3;
 
 const HELP: &str = "\
-Keeps a folder of notes the same on your devices, through your own server
+Keep a folder synced between your devices
 
 Usage: notetide <command> [--json]
 
@@ -33,16 +33,8 @@ Usage: notetide <command> [--json]
   remove-device <name>                Cut off a lost or old device
   status                              Is it working? Lists your folders and devices
 
-Examples:
-  First computer    notetide connect ~/notes https://notetide.example.workers.dev
-  Another computer  Run \"notetide add-device\" on the first one, then here:
-                    notetide connect ~/notes '<link>'
-
-Edit the files in the folder as usual. They sync by themselves.
-
 Options:
   --json         Print the result as JSON, for scripts and agents
-  --yes          Do not ask before a step that is hard to undo
   -h, --help     Print help, also for one command
   -V, --version  Print the version
 ";
@@ -60,7 +52,7 @@ With --json, each folder has a \"state\":
 
 The exit code only tells whether the command worked, so a script has to look at \"state\".";
 
-/// Keeps a folder of notes the same on your devices, through your own server
+/// Keep a folder synced between your devices
 #[derive(Parser)]
 #[command(version, override_help = HELP)]
 struct Cli {
@@ -69,9 +61,6 @@ struct Cli {
 	/// Print the result as JSON, for scripts and agents
 	#[arg(long, global = true)]
 	json: bool,
-	/// Do not ask before a step that is hard to undo
-	#[arg(long, global = true)]
-	yes: bool,
 }
 
 #[derive(Subcommand)]
@@ -124,7 +113,6 @@ struct Answer {
 /// Who is asking.
 struct Asker {
 	json: bool,
-	yes: bool,
 	/// Whether someone is there to answer a question.
 	is_person: bool,
 }
@@ -151,18 +139,18 @@ fn main() -> ExitCode {
 	}
 }
 
-fn run(Cli { command, json, yes }: Cli) -> Result<Answer> {
-	let asker = Asker { json, yes, is_person: !json && stdin().is_terminal() && stderr().is_terminal() };
+fn run(Cli { command, json }: Cli) -> Result<Answer> {
+	let asker = Asker { json, is_person: !json && stdin().is_terminal() && stderr().is_terminal() };
 	match command {
-		None => asker.welcome(),
+		None => Ok(Answer { text: HELP.into(), json: json!({ "help": HELP }) }),
 		// Either order is clear enough.
 		Some(Command::Connect { folder, address: Some(other), name, no_background }) if folder.to_string_lossy().contains("://") => {
 			asker.connect(&full(Path::new(&other))?, Some(folder.to_string_lossy().into()), name, !no_background)
 		}
 		Some(Command::Connect { folder, address, name, no_background }) => asker.connect(&full(&folder)?, address, name, !no_background),
-		Some(Command::Disconnect { folder }) => asker.disconnect(&full(&folder)?),
+		Some(Command::Disconnect { folder }) => disconnect_folder(&full(&folder)?),
 		Some(Command::AddDevice { folder }) => add_device(&find_folder(folder)?),
-		Some(Command::RemoveDevice { name, folder }) => asker.remove_device(&name, &find_folder(folder)?),
+		Some(Command::RemoveDevice { name, folder }) => remove_device(&name, &find_folder(folder)?),
 		Some(Command::Status) => Ok(show_status()),
 		Some(Command::Sync { folder }) => asker.sync(&full(&folder)?),
 		Some(Command::Watch { folder }) => watch(&full(&folder)?),
@@ -179,32 +167,6 @@ impl Asker {
 		let mut line = String::new();
 		stdin().read_line(&mut line).ok()?;
 		Some(line.trim().to_owned()).filter(|answer| !answer.is_empty())
-	}
-
-	/// Goes on only if a person agrees, or if `--yes` said so before.
-	fn confirm(&self, warning: &str) -> Result<()> {
-		if self.yes || self.ask(&format!("{warning}\nGo on? [y/N]")).is_some_and(|answer| matches!(answer.to_lowercase().as_str(), "y" | "yes")) {
-			return Ok(());
-		}
-		let problem = Problem::new("needs_yes", if self.is_person { "Nothing was changed" } else { warning });
-		Err(if self.is_person { problem } else { problem.next("To go on, run this again with --yes") })
-	}
-
-	/// What `notetide` does by itself: the first steps, or how it is going.
-	fn welcome(&self) -> Result<Answer> {
-		let mut answer = show_status();
-		if known_folders().is_empty() {
-			if !self.is_person {
-				return Ok(answer);
-			}
-			eprintln!("Notetide keeps a folder of notes the same on your devices.\n");
-			let folder = self.ask("Which folder has your notes? [~/notes]").unwrap_or_else(|| "~/notes".into());
-			// A shell does this for arguments.
-			let folder = folder.strip_prefix("~/").zip(var_os("HOME")).map_or_else(|| PathBuf::from(&folder), |(rest, home)| Path::new(&home).join(rest));
-			return self.connect(&full(&folder)?, None, None, true);
-		}
-		answer.text += "\nTo add a phone or a computer, run: notetide add-device\nFor everything else: notetide --help\n";
-		Ok(answer)
 	}
 
 	fn connect(&self, folder: &Path, address: Option<String>, name: Option<String>, in_background: bool) -> Result<Answer> {
@@ -258,64 +220,6 @@ impl Asker {
 		}
 	}
 
-	fn disconnect(&self, folder: &Path) -> Result<Answer> {
-		let place = Place::new(folder);
-		let answer = Answer {
-			text: format!("{} does not sync any more. Your notes are still in it", short(folder)),
-			json: json!({ "path": folder, "state": "not_connected" }),
-		};
-		let connection = match Connection::open(&place) {
-			// The folder may be gone, or have been connected before.
-			Err(Error::NotConnected(_)) if service::folders().iter().any(|other| other == folder) => {
-				service::stop(folder)?;
-				return Ok(answer);
-			}
-			connection => connection?,
-		};
-		match connection.devices() {
-			Ok(devices) if devices.len() == 1 => self.confirm(&format!(
-				"This is the only device that is connected. The server keeps its copy of the notes, but nothing can reach that copy any more.\nThe notes in {} stay.",
-				short(folder)
-			))?,
-			Ok(_) | Err(Error::Removed) => {}
-			Err(Error::Offline(_)) if self.yes => {}
-			Err(error @ Error::Offline(_)) => {
-				return Err(Problem::from(error).next("Try again later. To disconnect anyway, add --yes. This computer then stays in the list of devices"));
-			}
-			Err(error) => return Err(error.into()),
-		}
-		service::stop(folder)?;
-		Notes::forget(folder);
-		disconnect(&place, self.yes)?;
-		Ok(answer)
-	}
-
-	fn remove_device(&self, name: &str, folder: &Path) -> Result<Answer> {
-		let connection = Connection::open(&Place::new(folder))?;
-		let devices = connection.devices()?;
-		let is_meant = |device: &&Device| device.id == name || device.name.to_lowercase() == name.to_lowercase();
-		let device = match devices.iter().filter(is_meant).collect::<Vec<_>>()[..] {
-			[device] => device,
-			[] => {
-				let names: Vec<_> = devices.iter().map(|device| device.name.as_str()).collect();
-				return Err(Problem::new("no_such_device", format!("There is no device called {name}")).next(format!("Your devices: {}", names.join(", "))));
-			}
-			ref several => {
-				let ids: Vec<_> = several.iter().map(|device| device.id.as_str()).collect();
-				return Err(Problem::new("which_device", format!("Several devices are called {name}")).next(format!("Use an ID instead: {}", ids.join(", "))));
-			}
-		};
-		if device.id == connection.device() {
-			return Err(Problem::new("this_device", "That is this computer").next(format!("Run \"notetide disconnect {}\" instead", shell(folder))));
-		}
-		self.confirm(&format!("{} will not sync any more. It keeps the notes that it already has.", device.name))?;
-		connection.remove_device(&device.id)?;
-		Ok(Answer {
-			text: format!("Removed {}. It keeps the notes that it already has", device.name),
-			json: json!({ "removed": { "name": device.name, "id": device.id } }),
-		})
-	}
-
 	fn sync(&self, folder: &Path) -> Result<Answer> {
 		match self.sync_once(folder) {
 			Ok(problems) if problems.is_empty() => Ok(Answer { text: "Everything is in sync".into(), json: json!({ "path": folder, "state": "synced" }) }),
@@ -350,6 +254,59 @@ fn add_device(folder: &Path) -> Result<Answer> {
 		"{code}\nOn a phone, scan this code, or paste this link into the app:\n\n  {link}\n\nOn another computer, run:\n\n  {command}\n\nThe link works once, within ten minutes. Anyone who has it can read your notes, so do not share it."
 	);
 	Ok(Answer { text, json: json!({ "link": link, "command": command, "validForSeconds": 600 }) })
+}
+
+fn disconnect_folder(folder: &Path) -> Result<Answer> {
+	let place = Place::new(folder);
+	let mut answer = Answer {
+		text: format!("{} does not sync any more. Your notes are still in it", short(folder)),
+		json: json!({ "path": folder, "state": "not_connected" }),
+	};
+	let connection = match Connection::open(&place) {
+		// The folder may be gone, or have been connected before.
+		Err(Error::NotConnected(_)) if service::folders().iter().any(|other| other == folder) => {
+			service::stop(folder)?;
+			return Ok(answer);
+		}
+		connection => connection?,
+	};
+	let is_offline = match connection.devices() {
+		Ok(_) | Err(Error::Removed) => false,
+		Err(Error::Offline(_)) => true,
+		Err(error) => return Err(error.into()),
+	};
+	service::stop(folder)?;
+	Notes::forget(folder);
+	disconnect(&place, is_offline)?;
+	if is_offline {
+		answer.text += "\nThe server cannot be reached, so this computer stays in the list of devices";
+	}
+	Ok(answer)
+}
+
+fn remove_device(name: &str, folder: &Path) -> Result<Answer> {
+	let connection = Connection::open(&Place::new(folder))?;
+	let devices = connection.devices()?;
+	let is_meant = |device: &&Device| device.id == name || device.name.to_lowercase() == name.to_lowercase();
+	let device = match devices.iter().filter(is_meant).collect::<Vec<_>>()[..] {
+		[device] => device,
+		[] => {
+			let names: Vec<_> = devices.iter().map(|device| device.name.as_str()).collect();
+			return Err(Problem::new("no_such_device", format!("There is no device called {name}")).next(format!("Your devices: {}", names.join(", "))));
+		}
+		ref several => {
+			let ids: Vec<_> = several.iter().map(|device| device.id.as_str()).collect();
+			return Err(Problem::new("which_device", format!("Several devices are called {name}")).next(format!("Use an ID instead: {}", ids.join(", "))));
+		}
+	};
+	if device.id == connection.device() {
+		return Err(Problem::new("this_device", "That is this computer").next(format!("Run \"notetide disconnect {}\" instead", shell(folder))));
+	}
+	connection.remove_device(&device.id)?;
+	Ok(Answer {
+		text: format!("Removed {}. It keeps the notes that it already has", device.name),
+		json: json!({ "removed": { "name": device.name, "id": device.id } }),
+	})
 }
 
 fn show_status() -> Answer {

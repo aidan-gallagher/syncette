@@ -69,10 +69,9 @@ describe("from the first computer to the last", () => {
 		expect(await one.run("connect", a.path)).toMatchObject({ code: 0, alreadyConnected: true, background: true });
 		expect(await one.run("connect", a.path, server.origin)).toMatchObject({ code: 0, alreadyConnected: true });
 
-		expect(await one.run("remove-device", "one", "--yes")).toMatchObject({ code: 1, error: "this_device" });
-		expect(await one.run("remove-device", "Three", "--yes")).toMatchObject({ code: 1, error: "no_such_device", next: "Your devices: One, Two" });
-		expect(await one.run("remove-device", "two")).toMatchObject({ code: 1, error: "needs_yes" });
-		expect(await one.run("remove-device", "two", "--yes")).toMatchObject({ code: 0, removed: { name: "Two" } });
+		expect(await one.run("remove-device", "one")).toMatchObject({ code: 1, error: "this_device" });
+		expect(await one.run("remove-device", "Three")).toMatchObject({ code: 1, error: "no_such_device", next: "Your devices: One, Two" });
+		expect(await one.run("remove-device", "two")).toMatchObject({ code: 0, removed: { name: "Two" } });
 		await until(async () => (await two.status())[0]!.state === "removed");
 		expect(await two.run("connect", b.path)).toMatchObject({ code: 3, error: "removed" });
 
@@ -83,11 +82,19 @@ describe("from the first computer to the last", () => {
 		expect(b.files()).toEqual({ "a.md": "a", "b.md": "b" });
 		expect(existsSync(b.full(".notetide"))).toBe(false);
 
-		// Without the last device, nobody gets in any more.
-		expect(await one.run("disconnect", a.path)).toMatchObject({ code: 1, error: "needs_yes", message: expect.stringContaining("only device") });
-		expect(await one.status()).toHaveLength(1);
-		expect(await one.run("disconnect", a.path, "--yes")).toMatchObject({ code: 0 });
+		expect(await one.run("disconnect", a.path)).toMatchObject({ code: 0 });
+		expect(await one.status()).toEqual([]);
 		expect(a.files()).toEqual({ "a.md": "a", "b.md": "b" });
+	});
+
+	it("disconnects while the server is away", { timeout: 60_000 }, async () => {
+		const folder = new Folder();
+		folder.write("a.md", "a");
+		await one.run("connect", folder.path, server.origin);
+		await server.close();
+		expect(await one.run("disconnect", folder.path)).toMatchObject({ code: 0 });
+		expect(await one.status()).toEqual([]);
+		expect(folder.files()).toEqual({ "a.md": "a" });
 	});
 
 	it("says what is wrong while the server is away, or the folder is gone", { timeout: 60_000 }, async () => {
@@ -96,7 +103,6 @@ describe("from the first computer to the last", () => {
 		await server.close();
 		await until(async () => (await one.status())[0]!.state === "offline");
 		expect(await one.status()).toMatchObject([{ state: "offline", devices: null }]);
-		expect(await one.run("disconnect", folder.path)).toMatchObject({ code: 1, error: "offline", next: expect.stringContaining("--yes") });
 		folder.delete("");
 		await until(async () => (await one.status())[0]!.state === "missing");
 		expect(await one.run("disconnect", folder.path)).toMatchObject({ code: 0 });
@@ -136,11 +142,15 @@ describe.concurrent("the command", () => {
 		await expect(notetide("invite")).rejects.toMatchObject({ code: 2, stderr: 'There is no command called invite\nDid you mean "notetide add-device"?\n' });
 	});
 
+	it("prints the help by itself", async () => {
+		expect((await notetide()).stdout.trim()).toBe((await notetide("--help")).stdout.trim());
+	});
+
 	it("needs no folder in a folder that is connected, or below it", async () => {
 		const vault = await newVault();
 		const folder = await Folder.paired(vault, { "deep/a.md": "a" }, "Laptop");
 		const at = { cwd: folder.full("deep") };
-		expect(await json([], at)).toMatchObject({ code: 0, folders: [{ path: folder.path, state: "stopped" }] });
+		expect(await json(["status"], at)).toMatchObject({ code: 0, folders: [{ path: folder.path, state: "stopped" }] });
 		expect((await json(["add-device"], at)).link).toContain(vault.vault);
 		expect(await json(["add-device"])).toMatchObject({ code: 1, error: "not_connected" });
 		expect(await json(["status"])).toMatchObject({ code: 0, folders: [] });
@@ -170,8 +180,8 @@ describe.concurrent("the command", () => {
 		const vault = await newVault();
 		const [folder] = [await Folder.paired(vault, {}, "Laptop"), await Folder.paired(vault, {}, "Phone"), await Folder.paired(vault, {}, "Phone")];
 		const ids = (await ask(vault, "devices")).filter(({ name }) => name === "Phone").map(({ id }) => id);
-		expect(await json(["remove-device", "Phone", folder.path, "--yes"])).toMatchObject({ code: 1, error: "which_device", next: expect.stringContaining(ids.join(", ")) });
-		expect(await json(["remove-device", ids[1]!, folder.path, "--yes"])).toMatchObject({ code: 0, removed: { id: ids[1] } });
+		expect(await json(["remove-device", "Phone", folder.path])).toMatchObject({ code: 1, error: "which_device", next: expect.stringContaining(ids.join(", ")) });
+		expect(await json(["remove-device", ids[1]!, folder.path])).toMatchObject({ code: 0, removed: { id: ids[1] } });
 	});
 
 	it("lists what cannot sync", async () => {

@@ -96,7 +96,6 @@ notetide status --json
 - **An error** has a code in `error` that stays the same between versions, a `message`, and what to do about it in `next`.
 - **Fields** can be added in later versions, but not renamed or removed.
 - **Questions** are only for people at a terminal. Otherwise, a command that lacks something fails and says what.
-- **Steps that are hard to undo** need `--yes`: removing a device, and disconnecting the last one.
 - **A server with a key** needs it in the variable `NOTETIDE_KEY`.
 
 `state` in `status` is one of these:
