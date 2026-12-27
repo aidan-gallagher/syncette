@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::crypt::Crypt;
 use crate::rules::{IGNORE_FILE, IgnoreRules, MAX_FILE_BYTES, conflict_path, is_syncable, stamp};
-use crate::server::{hash_of, hash_reader};
 use crate::{Error, Result};
 
 /// Holds the trash, and files that are still being written. It is hidden, so it does not sync.
@@ -176,7 +176,7 @@ impl Folder {
 	}
 
 	/// Waits until nobody is writing the file, and hashes it. Returns nothing if it is gone.
-	pub fn hash(&self, path: &str) -> io::Result<Option<(Stat, String)>> {
+	pub fn hash(&self, crypt: &Crypt, path: &str) -> io::Result<Option<(Stat, String)>> {
 		for _ in 0..MAX_READS {
 			let Some(before) = self.stat(path) else { return Ok(None) };
 			if let Some(wait) = settles_in(&before) {
@@ -185,7 +185,7 @@ impl Folder {
 					continue;
 				}
 			}
-			let hash = match File::open(self.full(path)).and_then(hash_reader) {
+			let hash = match File::open(self.full(path)).and_then(|file| crypt.hash_reader(file)) {
 				Ok(hash) => hash,
 				Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
 				Err(error) => return Err(error),
@@ -198,8 +198,8 @@ impl Folder {
 	}
 
 	/// Reads a file that should have this content. Returns nothing if it does not.
-	pub fn read(&self, path: &str, hash: &str) -> Option<Vec<u8>> {
-		fs::read(self.full(path)).ok().filter(|bytes| hash_of(bytes) == hash)
+	pub fn read(&self, crypt: &Crypt, path: &str, hash: &str) -> Option<Vec<u8>> {
+		fs::read(self.full(path)).ok().filter(|bytes| crypt.hash(bytes) == hash)
 	}
 
 	/// A path for a file that is still being written.
@@ -353,8 +353,9 @@ mod tests {
 		let path = root.path().join("a.md");
 		fs::write(&path, "one").unwrap();
 		let time = fs::metadata(&path).unwrap().modified().unwrap();
-		let (stat, hash) = folder.hash("a.md").unwrap().unwrap();
-		assert_eq!(hash, hash_of(b"one"));
+		let crypt = Crypt::random();
+		let (stat, hash) = folder.hash(&crypt, "a.md").unwrap().unwrap();
+		assert_eq!(hash, crypt.hash(b"one"));
 		fs::write(&path, "two").unwrap();
 		File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
 		assert_ne!(folder.stat("a.md"), Some(stat));

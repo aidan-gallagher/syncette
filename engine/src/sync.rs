@@ -13,7 +13,7 @@ use crate::folder::{Folder, Stat, parents};
 use crate::merge::{lost_lines, merge};
 use crate::report::Report;
 use crate::rules::{IGNORE_FILE, IgnoreRules, MAX_TEXT_BYTES, can_merge, conflict_path, is_syncable, join_rules};
-use crate::server::{FileInfo, Server, SetReply, TRANSFERS_AT_ONCE, hash_of};
+use crate::server::{FileInfo, Server, SetReply, TRANSFERS_AT_ONCE};
 use crate::state::{Record, State};
 use crate::{Error, Result};
 
@@ -202,7 +202,7 @@ impl Syncer {
 				disk.files.insert(path, (stat, hash.clone()));
 				continue;
 			}
-			match self.folder.hash(&path) {
+			match self.folder.hash(self.server.crypt(), &path) {
 				Ok(Some(seen)) => {
 					changed.extend(record.map(|record| Record { seen: Some(seen.clone()), ..record }));
 					disk.files.insert(path, seen);
@@ -369,7 +369,7 @@ impl Syncer {
 		}
 
 		problems.into_iter().for_each(|problem| self.tell_once(problem));
-		let folder = &self.folder;
+		let (folder, crypt) = (&self.folder, self.server.crypt());
 		self.state.together(|state| {
 			for id in &forgotten {
 				state.forget(id)?;
@@ -380,7 +380,7 @@ impl Syncer {
 					&& hash == seen && can_merge(&record.path)
 					&& stat.size <= MAX_TEXT_BYTES
 					&& state.text(hash)?.is_none()
-					&& let Some(text) = folder.read(&record.path, hash).and_then(|bytes| String::from_utf8(bytes).ok())
+					&& let Some(text) = folder.read(crypt, &record.path, hash).and_then(|bytes| String::from_utf8(bytes).ok())
 				{
 					state.keep_text(hash, &text)?;
 				}
@@ -421,7 +421,7 @@ impl Syncer {
 		if let Some(record) = known.as_ref().filter(|_| !is_deleted_here) {
 			base = self.base_text(&self.with_true_base(record)?)?;
 			if let Some((stat, hash)) = mine.as_ref().filter(|(_, hash)| Some(hash) != record.hash.as_ref()) {
-				let Some(ours) = self.folder.read(&path, hash) else { return Ok(()) };
+				let Some(ours) = self.folder.read(self.server.crypt(), &path, hash) else { return Ok(()) };
 				let ours = String::from_utf8(ours).ok().filter(|_| stat.size <= MAX_TEXT_BYTES);
 				merged = match (&base, &ours, &theirs) {
 					(Some(base), Some(ours), Some(theirs)) => {
@@ -444,7 +444,7 @@ impl Syncer {
 			}
 		} else if let (IGNORE_FILE, Some((_, hash)), Some(theirs)) = (path.as_str(), &mine, &theirs) {
 			// Another device has rules too, so both sets count.
-			let Some(ours) = self.folder.read(&path, hash) else { return Ok(()) };
+			let Some(ours) = self.folder.read(self.server.crypt(), &path, hash) else { return Ok(()) };
 			merged = Some(join_rules(theirs, &String::from_utf8_lossy(&ours)));
 			let own = self.state.records().values().find(|record| record.path == path).map(|record| record.id.clone());
 			own.map_or(Ok(()), |id| self.state.forget(&id))?;
@@ -455,7 +455,7 @@ impl Syncer {
 
 		let expected = mine.map(|(stat, _)| stat);
 		let (stat, hash) = match &merged {
-			Some(text) => (self.folder.write(&path, text.as_bytes(), expected)?, hash_of(text.as_bytes())),
+			Some(text) => (self.folder.write(&path, text.as_bytes(), expected)?, self.server.crypt().hash(text.as_bytes())),
 			None => (self.folder.put(&path, temporary, expected)?, file.hash.clone().expect("a file that exists")),
 		};
 		let Some(stat) = stat else { return Ok(()) };
@@ -489,7 +489,7 @@ impl Syncer {
 		}
 		match self.server.download_bytes(hash) {
 			Ok(bytes) => Ok(String::from_utf8(bytes).ok().filter(|text| text.len() as u64 <= MAX_TEXT_BYTES)),
-			Err(Error::Refused(_)) => Ok(None),
+			Err(Error::Refused(_) | Error::Local(_)) => Ok(None),
 			Err(error) => Err(error),
 		}
 	}
@@ -579,7 +579,7 @@ impl Syncer {
 	fn send_contents(&mut self, changes: Vec<FileInfo>, disk: &Disk, failed: &mut HashSet<String>) -> Result<()> {
 		let mut jobs = Vec::new();
 		let mut lost = Vec::new();
-		let (folder, arrivals) = (&self.folder, &mut self.arrivals);
+		let (folder, crypt, arrivals) = (&self.folder, self.server.crypt(), &mut self.arrivals);
 		self.state.together(|state| {
 			for change in changes {
 				let (Some(hash), Some((stat, _))) = (&change.hash, disk.files.get(&change.path)) else { continue };
@@ -587,7 +587,7 @@ impl Syncer {
 				let is_text = can_merge(&change.path) && stat.size <= MAX_TEXT_BYTES;
 				let source = if is_text || stat.size <= SMALL_BYTES {
 					// It changed again if this fails. The next round sends it.
-					let Some(bytes) = folder.read(&change.path, hash) else { continue };
+					let Some(bytes) = folder.read(crypt, &change.path, hash) else { continue };
 					Source::Bytes(bytes)
 				} else {
 					Source::File(folder.full(&change.path))
@@ -614,12 +614,17 @@ impl Syncer {
 		})?;
 		lost.into_iter().for_each(|report| self.report(report));
 
-		let server = self.server.clone();
+		let (server, folder) = (self.server.clone(), self.folder.clone());
 		let upload = |(change, source): (FileInfo, Source)| {
 			let hash = change.hash.as_deref().expect("content to send");
 			let upload = || match &source {
 				Source::Bytes(bytes) => server.upload(hash, bytes),
-				Source::File(path) => server.upload_file(hash, path),
+				Source::File(path) => {
+					let temporary = folder.temporary()?;
+					let sent = server.upload_file(hash, path, &temporary);
+					let _ = fs::remove_file(&temporary);
+					sent
+				}
 			};
 			let send = || {
 				if matches!(source, Source::Bytes(_)) {

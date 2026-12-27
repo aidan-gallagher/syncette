@@ -1,5 +1,6 @@
 //! Keeps a folder in sync with a Notetide server.
 
+mod crypt;
 mod error;
 mod folder;
 mod live;

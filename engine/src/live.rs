@@ -85,7 +85,7 @@ pub fn listen(server: Server, events: Sender<Event>) -> Listening {
 					if line.is_over.load(Ordering::Relaxed) || events.send(Event::Connected).is_err() {
 						return;
 					}
-					hear(&mut socket, &events)
+					hear(&mut socket, &server, &events)
 				}
 				Err(error) => error,
 			};
@@ -159,7 +159,7 @@ fn connect(server: &Server) -> Result<Socket> {
 }
 
 /// Passes on what the server says, until the connection ends. Returns why it did.
-fn hear(socket: &mut Socket, events: &Sender<Event>) -> Error {
+fn hear(socket: &mut Socket, server: &Server, events: &Sender<Event>) -> Error {
 	let offline = |error: &dyn ToString| Error::Offline(error.to_string());
 	if let Err(error) = socket.tcp.set_read_timeout(Some(TICK)) {
 		return offline(&error);
@@ -171,9 +171,16 @@ fn hear(socket: &mut Socket, events: &Sender<Event>) -> Error {
 			Ok(Message::Text(text)) => {
 				heard = Instant::now();
 				if let Ok(Heard { kind, file: Some(file) }) = serde_json::from_str(&text)
-					&& kind == "file" && events.send(Event::Changed(file)).is_err()
+					&& kind == "file"
 				{
-					return Error::Offline("Stopped".into());
+					// If it cannot be read, the next sync asks for the whole list, and says what is wrong with it.
+					let file = match server.readable(file) {
+						Ok(file) => file,
+						Err(error) => return offline(&error),
+					};
+					if events.send(Event::Changed(file)).is_err() {
+						return Error::Offline("Stopped".into());
+					}
 				}
 			}
 			Ok(Message::Close(Some(frame))) if u16::from(frame.code) == REMOVED => return Error::Removed,

@@ -41,7 +41,7 @@ const ready = (hasKey: boolean) =>
 </script>`,
 	);
 
-/** What a QR code opens. The code is in the part of the address after #, which browsers never send to the server. */
+/** What a QR code opens. The code, and the secret that unlocks the vault's key, are in the part of the address after #, which browsers never send to the server. */
 const PAIR = page(
 	// What apps show as a preview of the link.
 	"Notetide: add a device",
@@ -61,9 +61,9 @@ const PAIR = page(
 <script>
 	const given = new URLSearchParams(location.hash.slice(1));
 	if (given.get("from")) document.getElementById("from").textContent = given.get("from");
-	if (given.get("vault") && given.get("code")) {
+	if (given.get("vault") && given.get("code") && given.get("secret")) {
 		// Without the names, which could hold characters that a terminal takes for something else.
-		const link = location.origin + "/pair#" + new URLSearchParams({ vault: given.get("vault"), code: given.get("code") });
+		const link = location.origin + "/pair#" + new URLSearchParams({ vault: given.get("vault"), code: given.get("code"), secret: given.get("secret") });
 		if (/Android/.test(navigator.userAgent)) {
 			document.getElementById("open").href = link.replace(/^https?/, "notetide");
 			document.getElementById("phone").hidden = false;

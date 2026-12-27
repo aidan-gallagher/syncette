@@ -124,7 +124,7 @@ describe.concurrent("the command", () => {
 		const folder = new Folder();
 		expect(await json(["sync", folder.path])).toMatchObject({ code: 1, error: "not_connected", next: expect.stringContaining(`notetide connect ${folder.path}`) });
 		expect(await json(["connect", folder.path])).toMatchObject({ code: 1, error: "not_connected" });
-		expect(await json(["connect", folder.path, "https://example.com/pair"])).toMatchObject({ error: "failed", message: expect.stringMatching(/not a pairing link/) });
+		expect(await json(["connect", folder.path, "https://example.com/pair"])).toMatchObject({ error: "failed", message: expect.stringMatching(/not a complete pairing link/) });
 		expect(await json(["connect", folder.path, "http://example.com"])).toMatchObject({ error: "failed", message: expect.stringMatching(/https/) });
 		expect(await json(["connect", folder.path, (await newVault()).server])).toMatchObject({ error: "needs_key", next: expect.stringContaining("NOTETIDE_KEY") });
 		const vault = await newVault();

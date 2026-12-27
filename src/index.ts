@@ -1,6 +1,6 @@
 import { MIN_KEY_LENGTH } from "./auth.ts";
 import { homePage, pairPage } from "./pages.ts";
-import { API, MAX_FILE_BYTES } from "./protocol.ts";
+import { API, CHECKSUM, MAX_UPLOAD_BYTES } from "./protocol.ts";
 import type { Call } from "./protocol.ts";
 import { serverAuth, theServer } from "./server.ts";
 import { contentKey, deviceName, isHash } from "./vault.ts";
@@ -48,10 +48,14 @@ export default {
 
 		if (action === "join" && request.method === "POST") {
 			const { code, device } = await readJson(request);
+			const theVault = ctx.exports.FileVault.getByName(vault);
+			if (await auth.isRecoveryCode(vault, code)) {
+				return Response.json({ vault, token: await auth.deviceToken(vault, await theVault.addDevice(deviceName(device))) });
+			}
 			const invite = await auth.openInvite(vault, code);
-			const id = invite && (await ctx.exports.FileVault.getByName(vault).join(invite, deviceName(device)));
-			if (!id) return refuse("This pairing link was already used or has expired. Make a new one on a device that is connected");
-			return Response.json({ vault, token: await auth.deviceToken(vault, id) });
+			const joined = invite && (await theVault.join(invite, deviceName(device)));
+			if (!joined) return refuse("This pairing link was already used or has expired. Make a new one on a device that is connected");
+			return Response.json({ vault, token: await auth.deviceToken(vault, joined.id), locked: joined.locked });
 		}
 
 		if (action === "call" && request.method === "POST") {
@@ -83,10 +87,12 @@ async function answerFile(request: Request, env: Cloudflare.Env, ctx: ExecutionC
 
 	if (request.method === "PUT") {
 		const size = Number(request.headers.get("Content-Length") ?? NaN);
-		if (!(size <= MAX_FILE_BYTES)) return Response.json({ error: "The file is too large" }, { status: 413 });
+		if (!(size <= MAX_UPLOAD_BYTES)) return Response.json({ error: "The file is too large" }, { status: 413 });
+		const checksum = request.headers.get(CHECKSUM);
+		if (!isHash(checksum)) return Response.json({ error: "The checksum is missing" }, { status: 400 });
 		try {
-			// The bucket refuses content that does not match its hash.
-			await env.FILES.put(key, size === 0 ? "" : request.body, { sha256: hash });
+			// The bucket refuses content that does not match its checksum. Whether it matches the hash is for devices to check, because only they can.
+			await env.FILES.put(key, size === 0 ? "" : request.body, { sha256: checksum });
 		} catch (error) {
 			return Response.json({ error: String(error) }, { status: 400 });
 		}

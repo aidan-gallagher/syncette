@@ -1,7 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 
-import { isSyncable, REMOVED, withSuffix } from "./protocol.ts";
+import { REMOVED } from "./protocol.ts";
 import type { Call, CallReply, Change, Device, FileInfo, ServerMessage, SetReply, Version } from "./protocol.ts";
+import type { Auth, Invite } from "./auth.ts";
 import { serverAuth } from "./server.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -43,6 +44,7 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 			CREATE TABLE IF NOT EXISTS contents (hash TEXT PRIMARY KEY, used INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, added INTEGER NOT NULL, seen INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS used_invites (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+			CREATE TABLE IF NOT EXISTS locked_keys (invite TEXT PRIMARY KEY, locked TEXT NOT NULL, expires INTEGER NOT NULL);
 		`);
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 	}
@@ -59,12 +61,23 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		return this.ctx.storage.sql.exec("DELETE FROM devices WHERE id = ? AND seen = added", id).rowsWritten > 0;
 	}
 
-	/** Adds a device by invitation. Returns undefined if the invitation was used before. */
-	join(invite: { id: string; expires: number }, name: string): string | undefined {
+	/** Adds a device by invitation, and hands it the locked key that came with that. Returns undefined if the invitation was used before. */
+	join(invite: Invite, name: string): { id: string; locked: string | null } | undefined {
 		const { sql } = this.ctx.storage;
 		sql.exec("DELETE FROM used_invites WHERE expires < ?", Date.now());
 		const { rowsWritten } = sql.exec("INSERT OR IGNORE INTO used_invites VALUES (?, ?)", invite.id, invite.expires);
-		return rowsWritten > 0 ? this.addDevice(name) : undefined;
+		if (rowsWritten === 0) return undefined;
+		// Gone from here on, so an old link opens nothing.
+		const [key] = [...sql.exec<{ locked: string }>("DELETE FROM locked_keys WHERE invite = ? RETURNING locked", invite.id)];
+		return { id: this.addDevice(name), locked: key?.locked ?? null };
+	}
+
+	/** Forgets the locked keys of invitations that nobody used in time. */
+	override async alarm(): Promise<void> {
+		const { sql } = this.ctx.storage;
+		sql.exec("DELETE FROM locked_keys WHERE expires <= ?", Date.now());
+		const [next] = sql.exec<{ expires: number }>("SELECT expires FROM locked_keys ORDER BY expires LIMIT 1");
+		if (next) await this.ctx.storage.setAlarm(next.expires);
 	}
 
 	/** Returns false if the device was removed. Call before the device stores content or asks for it. */
@@ -110,11 +123,13 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 				case "versions":
 					return { result: this.versions(String(call.request)) };
 				case "invite":
-					return { result: await this.invite(this.ctx.id.name!) };
+					return { result: await this.invite(call.request) };
+				case "recovery":
+					return { result: await (await this.auth()).recoveryCode(this.ctx.id.name!) };
 				case "inviteVault": {
 					// The vault starts to exist when a device joins it.
 					const vault = crypto.randomUUID();
-					return { result: { vault, code: await this.invite(vault) } };
+					return { result: { vault, code: (await (await this.auth()).invite(vault)).code } };
 				}
 				case "devices":
 					return { result: this.devices() };
@@ -132,8 +147,16 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		}
 	}
 
-	private async invite(vault: string): Promise<string> {
-		return await (await serverAuth(this.env, this.ctx.exports)).invite(vault);
+	private auth(): Promise<Auth> {
+		return serverAuth(this.env, this.ctx.exports);
+	}
+
+	private async invite(locked: unknown): Promise<string> {
+		if (typeof locked !== "string" || !/^[\w-]{1,200}$/.test(locked)) throw new Error("Invalid locked key");
+		const { id, expires, code } = await (await this.auth()).invite(this.ctx.id.name!);
+		this.ctx.storage.sql.exec("INSERT INTO locked_keys VALUES (?, ?, ?)", id, locked, expires);
+		if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(expires);
+		return code;
 	}
 
 	/** Notes that a device is in use. Returns false if it was removed. */
@@ -192,20 +215,19 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		const { sql } = this.ctx.storage;
 		const { id, hash, path: wanted, version } = change;
 		if (typeof id !== "string" || !/^[\w-]{1,64}$/.test(id)) throw new Error("Invalid file ID");
-		if (!isSyncable(wanted)) throw new Error(`Cannot sync path: ${String(wanted)}`);
+		if (!isPath(wanted)) throw new Error("Invalid path");
 		if (hash !== null && !isHash(hash)) throw new Error("Invalid hash");
 
 		const [current] = sql.exec<FileRow>("SELECT id, path, version, hash FROM files WHERE id = ?", id);
 		if (version !== (current?.version ?? 0)) return { saved: false, file: current ?? null };
 		if (hash === null && !current) return { saved: true, file: null };
 		const other = hash === null ? undefined : this.fileAt(wanted);
-		if (other && !current) return { saved: false, file: null, taken: other };
+		if (other && other.id !== id) return { saved: false, file: current ?? null, taken: other };
 
 		const now = Date.now();
 		// Noting its use also keeps the content from being removed as unused while this is saved.
 		if (hash !== null && !this.touchExisting(hash, now)) return { saved: false, file: current ?? null, needsContent: true };
-		const isFree = !other || other.id === id;
-		const path = hash === null ? current!.path : isFree ? wanted : freePath(wanted, (candidate) => this.fileAt(candidate) !== undefined);
+		const path = hash === null ? current!.path : wanted;
 		if (current && path === current.path && hash === current.hash) return { saved: true, file: current };
 
 		const file: FileInfo = { id, path, version: version + 1, hash };
@@ -276,12 +298,8 @@ export const contentKey = (vault: string, hash: string): string => `${vault}/fil
 
 export const isHash = (hash: unknown): hash is string => typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash);
 
-function freePath(path: string, isTaken: (path: string) => boolean): string {
-	for (let number = 2; ; number++) {
-		const candidate = withSuffix(path, String(number));
-		if (!isTaken(candidate)) return candidate;
-	}
-}
+/** Encrypted paths look like this. The server cannot check what is in them, so devices have to. */
+const isPath = (path: unknown): path is string => typeof path === "string" && /^[\w-]{80,4100}$/.test(path);
 
 export function deviceName(name: unknown): string {
 	return (typeof name === "string" && name.trim().slice(0, 60)) || "Unnamed device";

@@ -1,3 +1,9 @@
+export interface Invite {
+	id: string;
+	/** Milliseconds since 1970. */
+	expires: number;
+}
+
 const INVITE_MS = 10 * 60 * 1000;
 export const MIN_KEY_LENGTH = 32;
 
@@ -29,16 +35,25 @@ export class Auth {
 		return (await this.verify(`device/${vault}/${device}`, signature)) ? device : undefined;
 	}
 
-	async invite(vault: string): Promise<string> {
-		const invite = `${crypto.randomUUID()}.${Date.now() + INVITE_MS}`;
-		return `${invite}.${await this.sign(`invite/${vault}/${invite}`)}`;
+	async invite(vault: string): Promise<Invite & { code: string }> {
+		const [id, expires] = [crypto.randomUUID(), Date.now() + INVITE_MS];
+		return { id, expires, code: `${id}.${expires}.${await this.sign(`invite/${vault}/${id}.${expires}`)}` };
 	}
 
 	/** Returns the invitation's ID and expiry. Whether it was used before is for the vault to say. */
-	async openInvite(vault: string, code: unknown): Promise<{ id: string; expires: number } | undefined> {
+	async openInvite(vault: string, code: unknown): Promise<Invite | undefined> {
 		const [id, expires, signature] = String(code).split(".");
 		if (!(await this.verify(`invite/${vault}/${id}.${expires}`, signature))) return undefined;
 		return Number(expires) > Date.now() ? { id: id!, expires: Number(expires) } : undefined;
+	}
+
+	/** For when no device is left that could invite another. */
+	async recoveryCode(vault: string): Promise<string> {
+		return this.sign(`recovery/${vault}`);
+	}
+
+	async isRecoveryCode(vault: string, code: unknown): Promise<boolean> {
+		return this.verify(`recovery/${vault}`, code);
 	}
 
 	private async sign(text: string): Promise<string> {

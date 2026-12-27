@@ -8,10 +8,11 @@ use std::time::Duration;
 
 use url::{Url, form_urlencoded};
 
+use crate::crypt::{Crypt, is_secret};
 use crate::folder::{Folder, OWN_FOLDER};
 use crate::live::Event;
 use crate::report::Report;
-use crate::server::{self, Access, Device, Server};
+use crate::server::{self, Access, Device, KeySource, Server};
 use crate::state::{Record, State};
 use crate::sync::Syncer;
 use crate::watch::{Look, watch};
@@ -42,9 +43,9 @@ pub fn create(place: &Place, server: &str, key: Option<&str>, device: &str) -> R
 	connect(place, || server::create(&server, key, device))
 }
 
-/// Connects a folder to a vault, with a pairing link from another device. Creates the folder if needed.
+/// Connects a folder to a vault, with a pairing link from another device, or a recovery link. Creates the folder if needed.
 pub fn pair(place: &Place, link: &str, device: &str) -> Result<()> {
-	let invalid = || Error::Local("This is not a pairing link. To get one, run \"notetide add-device\" on a computer that is connected".into());
+	let invalid = || Error::Local("This is not a complete pairing link. To get one, run \"notetide add-device\" on a computer that is connected".into());
 	let server = server::origin(link).map_err(|_| invalid())?;
 	let url = Url::parse(link).map_err(|_| invalid())?;
 	let values: Vec<_> = form_urlencoded::parse(url.fragment().unwrap_or_default().as_bytes()).collect();
@@ -53,7 +54,12 @@ pub fn pair(place: &Place, link: &str, device: &str) -> Result<()> {
 	if !vault.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-') {
 		return Err(invalid());
 	}
-	connect(place, || server::join(&server, vault, code, device))
+	// Checked before the link is used up.
+	let key = match value("key") {
+		Ok(key) => KeySource::Key(Crypt::from_text(key).ok_or_else(invalid)?),
+		Err(_) => KeySource::Secret(value("secret").ok().filter(|secret| is_secret(secret)).ok_or_else(invalid)?.to_owned()),
+	};
+	connect(place, || server::join(&server, vault, code, key, device))
 }
 
 fn connect(place: &Place, access: impl FnOnce() -> Result<Access>) -> Result<()> {
@@ -109,7 +115,7 @@ pub fn is_syncing(place: &Place) -> bool {
 
 /// Counts the files that changed here since they were last sent. Looks for itself, so it also knows what the process that syncs has yet to notice.
 pub fn waiting(place: &Place) -> Result<usize> {
-	let (state, _) = open_state(place)?;
+	let (state, server) = open_state(place)?;
 	let folder = Folder::open(&full_path(&place.folder)?)?;
 	let scan = folder.scan(&folder.rules()?)?;
 	let records: HashMap<_, _> = state.records().values().map(|record| (record.path.as_str(), record)).collect();
@@ -117,7 +123,7 @@ pub fn waiting(place: &Place) -> Result<usize> {
 	for (path, stat) in &scan.files {
 		let is_sent = records.get(path.as_str()).is_some_and(|record| {
 			let is_seen = record.seen.as_ref().filter(|(seen, _)| seen == stat);
-			let hash = is_seen.map(|(_, hash)| hash.clone()).or_else(|| folder.hash(path).ok().flatten().map(|(_, hash)| hash));
+			let hash = is_seen.map(|(_, hash)| hash.clone()).or_else(|| folder.hash(server.crypt(), path).ok().flatten().map(|(_, hash)| hash));
 			record.agreed_path == *path && hash.is_some() && hash == record.hash
 		});
 		count += usize::from(!is_sent);
@@ -162,9 +168,20 @@ impl Connection {
 
 	/// Makes a link that lets one more device join, once, within ten minutes.
 	pub fn invite(&self) -> Result<String> {
+		let (code, secret) = self.0.invite()?;
+		Ok(self.link("pair", &[("code", &code), ("secret", &secret)]))
+	}
+
+	/// Makes a link that lets a device join at any time, however often. It has the key itself, for when no other device is left.
+	pub fn recovery(&self) -> Result<String> {
+		Ok(self.link("recover", &[("code", &self.0.recovery()?), ("key", &self.0.crypt().text())]))
+	}
+
+	/// Everything secret goes after the #, which browsers never send to the server.
+	fn link(&self, page: &str, values: &[(&str, &str)]) -> String {
 		let Access { server, vault, .. } = self.0.access();
-		let query = form_urlencoded::Serializer::new(String::new()).append_pair("vault", vault).append_pair("code", &self.0.invite()?).finish();
-		Ok(format!("{server}/pair#{query}"))
+		let query = form_urlencoded::Serializer::new(String::new()).append_pair("vault", vault).extend_pairs(values).finish();
+		format!("{server}/{page}#{query}")
 	}
 
 	pub fn devices(&self) -> Result<Vec<Device>> {

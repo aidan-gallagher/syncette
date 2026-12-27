@@ -1,7 +1,6 @@
 //! Talks to the server over HTTP. `src/protocol.ts` describes the requests.
 
 use std::fs::File;
-use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,30 +9,32 @@ use rustls::crypto::{CryptoProvider, aws_lc_rs};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use ureq::tls::{RootCerts, TlsConfig};
 use ureq::{Agent, AsSendBody, Body, http};
 use url::Url;
 
+use crate::crypt::Crypt;
 use crate::rules::MAX_FILE_BYTES;
 use crate::{Error, Result};
 
-const API: &str = "/v2/vaults";
+const API: &str = "/v3/vaults";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Applies to each step of a request, because a large file can take long as a whole.
 const STEP_TIMEOUT: Duration = Duration::from_secs(30);
 /// Starting a connection takes longer than a small file, so each transfer keeps its own.
 pub const TRANSFERS_AT_ONCE: usize = 32;
 const MAX_LIST_BYTES: u64 = 500_000_000;
+/// Content is a little larger when it is encrypted.
+const MAX_SEALED_BYTES: u64 = MAX_FILE_BYTES + 100_000;
 
-/// One file in a vault, as the server knows it.
+/// One file in a vault. The server only knows its path in encrypted form.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FileInfo {
 	pub id: String,
 	pub path: String,
 	/// Goes up by one at every change.
 	pub version: u64,
-	/// The SHA-256 of its content, or nothing if the file was deleted.
+	/// Stands for its content (see `Crypt::hash`), or nothing if the file was deleted.
 	pub hash: Option<String>,
 }
 
@@ -56,13 +57,31 @@ pub struct Device {
 	pub online: bool,
 }
 
-/// What a device needs to reach its vault.
-#[derive(Clone, Deserialize)]
+/// What a device needs to reach its vault, and to read what is in it.
+#[derive(Clone)]
 pub struct Access {
-	#[serde(default)]
 	pub server: String,
 	pub vault: String,
 	pub token: String,
+	pub crypt: Crypt,
+}
+
+/// What the server says to a new device.
+#[derive(Deserialize)]
+struct Welcome {
+	vault: String,
+	token: String,
+	/// The vault's key, for the secret in the pairing link.
+	#[serde(default)]
+	locked: Option<String>,
+}
+
+/// How a new device gets the vault's key.
+pub enum KeySource {
+	/// With the secret from a pairing link.
+	Secret(String),
+	/// From a recovery link, which has the key itself.
+	Key(Crypt),
 }
 
 /// Checks a server's address, and leaves out everything after the host.
@@ -80,22 +99,27 @@ pub fn origin(address: &str) -> Result<String> {
 pub fn create(server: &str, key: Option<&str>, device: &str) -> Result<Access> {
 	match connect(server, "", &json!({ "code": key, "device": device })) {
 		Err(Error::Refused(_)) if key.is_none() => Err(Error::NeedsKey),
-		access => access,
+		welcome => welcome.map(|Welcome { vault, token, .. }| Access { server: server.into(), vault, token, crypt: Crypt::random() }),
 	}
 }
 
-/// Adds this device to a vault, with the code from a pairing link.
-pub fn join(server: &str, vault: &str, code: &str, device: &str) -> Result<Access> {
-	connect(server, &format!("/{vault}/join"), &json!({ "code": code, "device": device }))
+/// Adds this device to a vault, with the code from a pairing link or a recovery link.
+pub fn join(server: &str, vault: &str, code: &str, key: KeySource, device: &str) -> Result<Access> {
+	let Welcome { token, locked, .. } = connect(server, &format!("/{vault}/join"), &json!({ "code": code, "device": device }))?;
+	let crypt = match key {
+		KeySource::Key(crypt) => crypt,
+		KeySource::Secret(secret) => locked
+			.and_then(|locked| Crypt::unlock(vault, &secret, &locked))
+			.ok_or_else(|| Error::Refused("This pairing link does not fit the vault's key. Make a new one on a device that is connected".into()))?,
+	};
+	Ok(Access { server: server.into(), vault: vault.into(), token, crypt })
 }
 
-fn connect(server: &str, path: &str, body: &Value) -> Result<Access> {
+fn connect(server: &str, path: &str, body: &Value) -> Result<Welcome> {
 	let response = agent().post(format!("{server}{API}{path}")).send_json(body).map_err(offline)?;
 	let status = response.status().as_u16();
 	let is_conflict = status == 409;
-	let mut access: Access = read_json(response, |error| if is_conflict { Error::NeedsLink } else { Error::Refused(error) })?;
-	access.server = server.into();
-	Ok(access)
+	read_json(response, |error| if is_conflict { Error::NeedsLink } else { Error::Refused(error) })
 }
 
 #[derive(Clone)]
@@ -113,6 +137,15 @@ impl Server {
 		&self.access
 	}
 
+	pub fn crypt(&self) -> &Crypt {
+		&self.access.crypt
+	}
+
+	/// Decrypts what the server says about a file.
+	pub fn readable(&self, file: FileInfo) -> Result<FileInfo> {
+		Ok(FileInfo { path: self.crypt().open_path(&file.path)?, ..file })
+	}
+
 	/// The address to listen at for changes from other devices.
 	pub fn live_address(&self) -> String {
 		format!("ws{}/live", self.address().trim_start_matches("http"))
@@ -123,20 +156,30 @@ impl Server {
 	}
 
 	pub fn list(&self) -> Result<Vec<FileInfo>> {
-		self.call("list", &Value::Null)
+		self.call::<Vec<_>>("list", &Value::Null)?.into_iter().map(|file| self.readable(file)).collect()
 	}
 
 	pub fn set(&self, change: &FileInfo) -> Result<SetReply> {
-		self.call("set", &json!(change))
+		let sealed = FileInfo { path: self.crypt().seal_path(&change.path), ..change.clone() };
+		let reply: SetReply = self.call("set", &json!(sealed))?;
+		let readable = |file: Option<FileInfo>| file.map(|file| self.readable(file)).transpose();
+		Ok(SetReply { file: readable(reply.file)?, taken: readable(reply.taken)?, ..reply })
 	}
 
 	/// The versions of a file that the server still has, newest first.
 	pub fn versions(&self, id: &str) -> Result<Vec<FileInfo>> {
-		self.call("versions", &json!(id))
+		self.call::<Vec<_>>("versions", &json!(id))?.into_iter().map(|file| self.readable(file)).collect()
 	}
 
-	pub fn invite(&self) -> Result<String> {
-		self.call("invite", &Value::Null)
+	/// Makes a code for one more device, and the secret with which it can read the vault's key.
+	pub fn invite(&self) -> Result<(String, String)> {
+		let (secret, locked) = self.crypt().lock(&self.access.vault);
+		Ok((self.call("invite", &json!(locked))?, secret))
+	}
+
+	/// A code that lets a device join at any time, for when no other device is left.
+	pub fn recovery(&self) -> Result<String> {
+		self.call("recovery", &Value::Null)
 	}
 
 	pub fn devices(&self) -> Result<Vec<Device>> {
@@ -162,46 +205,46 @@ impl Server {
 		read_json::<Reply<T>>(response, |error| if is_removed { Error::Removed } else { Error::Refused(error) }).map(|reply| reply.result)
 	}
 
-	/// The server refuses content that does not match the hash.
-	pub fn upload(&self, hash: &str, content: impl AsSendBody) -> Result<()> {
+	pub fn upload(&self, hash: &str, content: &[u8]) -> Result<()> {
+		let mut sealed = Vec::with_capacity(content.len() + 1024);
+		let checksum = self.crypt().seal(hash, content, &mut sealed)?;
+		self.send(hash, &checksum, &sealed)
+	}
+
+	/// Encrypts to `temporary` first. If the file changes meanwhile, nothing is sent.
+	pub fn upload_file(&self, hash: &str, path: &Path, temporary: &Path) -> Result<()> {
+		let file = File::open(path).map_err(|error| Error::at(path, &error))?;
+		let sealed = File::create(temporary).map_err(|error| Error::at(temporary, &error))?;
+		let checksum = self.crypt().seal(hash, file, sealed)?;
+		self.send(hash, &checksum, &File::open(temporary).map_err(|error| Error::at(temporary, &error))?)
+	}
+
+	/// The server refuses content that does not match the checksum.
+	fn send(&self, hash: &str, checksum: &str, sealed: impl AsSendBody) -> Result<()> {
 		let response = self
 			.agent
 			.put(self.content_address(hash))
 			.header("Authorization", self.authorization())
 			.header("Content-Type", "application/octet-stream")
-			.send(content)
+			.header("Checksum", checksum)
+			.send(sealed)
 			.map_err(offline)?;
 		let is_removed = response.status() == 401;
 		read_json::<Value>(response, |error| if is_removed { Error::Removed } else { Error::Refused(error) }).map(|_| ())
 	}
 
-	pub fn upload_file(&self, hash: &str, path: &Path) -> Result<()> {
-		let file = File::open(path).map_err(|error| Error::at(path, &error))?;
-		self.upload(hash, &file)
-	}
-
-	/// Writes content to a file, and makes sure that it is complete.
+	/// Decrypts content to a file, and makes sure that it is complete.
 	pub fn download(&self, hash: &str, path: &Path) -> Result<()> {
-		let mut body = self.content(hash)?.into_with_config().limit(MAX_FILE_BYTES + 1).reader();
-		let mut file = File::create(path).map_err(|error| Error::at(path, &error))?;
-		let mut hasher = Sha256::new();
-		let mut buffer = vec![0; 64 * 1024];
-		loop {
-			let length = body.read(&mut buffer).map_err(|error| Error::Offline(error.to_string()))?;
-			if length == 0 {
-				break;
-			}
-			hasher.update(&buffer[..length]);
-			file.write_all(&buffer[..length]).map_err(|error| Error::at(path, &error))?;
-		}
-		check_hash(hash, hasher)?;
+		let sealed = self.content(hash)?.into_with_config().limit(MAX_SEALED_BYTES).reader();
+		let file = File::create(path).map_err(|error| Error::at(path, &error))?;
+		self.crypt().open(hash, sealed, &file)?;
 		// Otherwise a power cut could leave an empty file, which would look like an edit.
 		file.sync_all().map_err(|error| Error::at(path, &error))
 	}
 
 	pub fn download_bytes(&self, hash: &str) -> Result<Vec<u8>> {
-		let bytes = self.content(hash)?.with_config().limit(MAX_FILE_BYTES + 1).read_to_vec().map_err(offline)?;
-		check_hash(hash, Sha256::new_with_prefix(&bytes))?;
+		let mut bytes = Vec::new();
+		self.crypt().open(hash, self.content(hash)?.into_with_config().limit(MAX_SEALED_BYTES).reader(), &mut bytes)?;
 		Ok(bytes)
 	}
 
@@ -262,6 +305,9 @@ fn read_json<T: DeserializeOwned>(mut response: http::Response<Body>, refused: i
 	if let Ok(Refusal { error }) = serde_json::from_str(&text) {
 		return Err(refused(error));
 	}
+	if status == 404 {
+		return Err(Error::Offline("It has no Notetide server of this version. If it is yours, update it with \"npm run deploy\"".into()));
+	}
 	serde_json::from_str(&text).map_err(|_| Error::Offline(format!("It answered {status}, but not in the way a Notetide server does")))
 }
 
@@ -270,29 +316,6 @@ fn offline(error: ureq::Error) -> Error {
 		ureq::Error::Io(error) => error.to_string(),
 		error => error.to_string(),
 	})
-}
-
-fn check_hash(expected: &str, hasher: Sha256) -> Result<()> {
-	if hex(hasher) == expected { Ok(()) } else { Err(Error::Offline("A file did not arrive in one piece".into())) }
-}
-
-pub fn hash_of(bytes: &[u8]) -> String {
-	hex(Sha256::new_with_prefix(bytes))
-}
-
-pub fn hash_reader(mut reader: impl Read) -> io::Result<String> {
-	let mut hasher = Sha256::new();
-	let mut buffer = vec![0; 64 * 1024];
-	loop {
-		match reader.read(&mut buffer)? {
-			0 => return Ok(hex(hasher)),
-			length => hasher.update(&buffer[..length]),
-		}
-	}
-}
-
-fn hex(hasher: Sha256) -> String {
-	hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]
@@ -306,12 +329,5 @@ mod tests {
 		assert_eq!(origin("http://localhost:8787").unwrap(), "http://localhost:8787");
 		assert!(origin("http://notes.example.com").is_err());
 		assert!(origin("ftp://localhost").is_err());
-	}
-
-	#[test]
-	fn hashes_like_the_server() {
-		let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-		assert_eq!(hash_of(b"abc"), expected);
-		assert_eq!(hash_reader(&b"abc"[..]).unwrap(), expected);
 	}
 }

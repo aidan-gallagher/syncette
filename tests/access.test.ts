@@ -4,13 +4,14 @@ import { WebSocket } from "ws";
 import { API, REMOVED } from "../src/protocol.ts";
 import type { FileInfo } from "../src/protocol.ts";
 import { SERVER_KEY } from "./server.ts";
-import { add, ask, call, create, join, newVault, paths, save, until } from "./vault.ts";
+import { add, ask, call, create, invite, join, newVault, paths, readable, save, until } from "./vault.ts";
 import type { Connection } from "./vault.ts";
 
 const list = { type: "list" } as const;
 
 /** Listens for changes, as a connected device does. */
-function listen({ server, vault, token }: Connection) {
+function listen(connection: Connection) {
+	const { server, vault, token } = connection;
 	const socket = new WebSocket(`${server.replace("http", "ws")}${API}/${vault}/live`, { headers: { Authorization: `Bearer ${token}` } });
 	const state = { open: false, code: 0, refused: 0, heard: [] as (FileInfo | "pong")[], socket };
 	socket.on("open", () => (state.open = true));
@@ -19,7 +20,7 @@ function listen({ server, vault, token }: Connection) {
 	socket.on("error", () => {});
 	socket.on("message", (data) => {
 		const text = String(data);
-		state.heard.push(text === "pong" ? text : (JSON.parse(text) as { file: FileInfo }).file);
+		state.heard.push(text === "pong" ? text : readable(connection, (JSON.parse(text) as { file: FileInfo }).file));
 	});
 	return state;
 }
@@ -46,13 +47,13 @@ describe("starting a vault", () => {
 describe("pairing", () => {
 	it("refuses codes that are made up, changed, expired, used or for another vault", async () => {
 		const [one, two] = [await newVault(), await newVault()];
-		const code = await ask(one, "invite");
+		const { code, secret } = await invite(one);
 		const [id, expires, signature] = code.split(".");
 		const longer = `${id}.${Number(expires) + 1000}.${signature}`;
 		for (const [vault, wrong] of [[one, "a.b.c"], [one, ""], [one, longer], [two, code], [one, SERVER_KEY]] as const) {
 			await expect(join(vault.server, vault.vault, wrong, "Thief")).rejects.toThrow("already used or has expired");
 		}
-		await join(one.server, one.vault, code, "Phone");
+		expect((await join(one.server, one.vault, code, "Phone", secret)).key).toEqual(one.key);
 		await expect(join(one.server, one.vault, code, "Thief")).rejects.toThrow("already used or has expired");
 		expect((await ask(one, "devices")).map(({ name }) => name)).toEqual(["First device", "Phone"]);
 	});

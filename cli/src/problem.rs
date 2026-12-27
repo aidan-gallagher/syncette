@@ -61,6 +61,7 @@ fn likely(typed: &str) -> Option<&'static str> {
 		"add-phone" | "device" | "invite" | "link" | "qr" => "add-device",
 		"revoke" => "remove-device <name>",
 		"down" | "leave" | "pause" | "remove" | "stop" | "uninstall" | "unlink" => "disconnect <folder>",
+		"backup" | "key" | "recover" | "recovery" | "recovery-key" | "restore" => "recovery-code",
 		"check" | "devices" | "info" | "list" | "log" | "ls" | "ps" => "status",
 		_ => return None,
 	})
@@ -74,7 +75,7 @@ impl From<Error> for Problem {
 			Error::Removed => ("removed", Some("Run \"notetide add-device\" on a computer that is connected, and \"notetide connect <folder> <link>\" here".into())),
 			Error::NeedsKey => ("needs_key", Some("Put it in NOTETIDE_KEY, and run this again".into())),
 			Error::NeedsLink => {
-				("needs_link", Some("Run \"notetide add-device\" on a computer that is connected, and use the link that it shows instead of the address".into()))
+				("needs_link", Some("Run \"notetide add-device\" on a computer that is connected, and use the link that it shows instead of the address. If you lost every device, use your recovery code".into()))
 			}
 			Error::NotConnected(folder) => ("not_connected", Some(format!("Run \"notetide connect {} <address or link>\"", shell(folder)))),
 			Error::AlreadyConnected(folder) => ("already_connected", Some(format!("To connect it to something else, run \"notetide disconnect {}\" first", shell(folder)))),
