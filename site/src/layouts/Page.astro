@@ -19,6 +19,7 @@ const GITHUB = "https://github.com/aidan-gallagher/syncette";
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>{title}</title>
 		<meta name="description" content={description} />
+		<meta name="theme-color" content="#0a0908" />
 		<link rel="icon" href="/logo.svg" type="image/svg+xml" />
 	</head>
 	<body>
@@ -30,12 +31,6 @@ const GITHUB = "https://github.com/aidan-gallagher/syncette";
 			</nav>
 		</header>
 		<main><slot /></main>
-		<footer>
-			<div class="inside">
-				<p>Syncette is an independent project, not made or endorsed by Obsidian, Cloudflare or Google.</p>
-				<p><a href={GITHUB}>Code and documentation</a></p>
-			</div>
-		</footer>
 	</body>
 </html>
 
@@ -43,8 +38,6 @@ const GITHUB = "https://github.com/aidan-gallagher/syncette";
 	header { display: flex; align-items: center; justify-content: space-between; padding-block: 1.1rem; }
 	.name { display: flex; align-items: center; gap: .6rem; color: inherit; font: 700 1.4rem/1 var(--title); letter-spacing: -.02em; text-decoration: none; }
 	nav { display: flex; gap: 1.5rem; }
-	nav a { color: inherit; padding-block: .5rem; }
-	footer { margin-top: 5rem; padding-block: 1.75rem; background: var(--panel); color: var(--quiet); font-size: .95rem; }
-	footer .inside { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 2rem; }
-	footer p { margin: .25rem 0; }
+	nav a { padding-block: .5rem; color: var(--quiet); text-decoration: none; }
+	nav a:hover { color: var(--ink); }
 </style>

@@ -8,13 +8,13 @@ const shown = run.replaceAll("FOLDER", "~/my-folder").replaceAll("SERVER", "http
 ---
 
 <div class="command">
-	<pre tabindex="0"><code data-run={run}>{shown}</code></pre>
+	<pre><code data-run={run}>{shown}</code></pre>
 	<button type="button" data-copy>Copy</button>
 </div>
 
 <style>
-	.command { position: relative; margin: 1rem 0; border: 1px solid light-dark(transparent, var(--line)); border-radius: 8px; background: #111; color: #f3f1ef; }
-	pre { margin: 0; padding: 1rem 6rem 1rem 1.1rem; overflow-x: auto; border-radius: 8px; }
-	button { position: absolute; top: .6rem; right: .6rem; padding: .3rem .8rem; border: 0; border-radius: 5px; background: var(--orange); color: #111; font-size: .95rem; font-weight: 600; }
-	button:hover { filter: brightness(1.08); }
+	.command { position: relative; margin: 1rem 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+	pre { margin: 0; padding: 1rem 6rem 1rem 1.1rem; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; }
+	button { position: absolute; top: .6rem; right: .6rem; padding: .3rem .8rem; border: 0; border-radius: 5px; background: var(--line); color: var(--ink); font-size: .95rem; font-weight: 600; }
+	button:hover { background: var(--ink); color: #111; }
 </style>

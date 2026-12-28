@@ -1,16 +1,16 @@
-/* The black and orange of the logo. Magenta is only for warnings, because orange is everywhere. */
+/* The black and orange of the logo. On the home page, orange is also what an encrypted file looks like. Magenta is only for warnings. */
 :root {
-	color-scheme: light dark;
-	--page: light-dark(#fff, #111);
-	--panel: light-dark(#f3f2f1, #1f1d1c);
-	--line: light-dark(#dcd9d6, #3b3734);
-	--ink: light-dark(#111, #f3f1ef);
-	--quiet: light-dark(#5e5955, #b5afaa);
+	color-scheme: dark;
+	--page: #0a0908;
+	--panel: #171513;
+	--line: #322d29;
+	--ink: #f6f3f0;
+	--quiet: #aca49d;
+	--faint: #7f766e;
 	--orange: #ff7a1a;
-	--orange-soft: light-dark(#ffe3cc, #4a2a12);
-	--link: light-dark(#a84300, #ffa766);
-	--warning: light-dark(#a11d68, #f39bcb);
-	--warning-soft: light-dark(#fbeaf3, #3a1d2e);
+	--amber: #ffb566;
+	--link: #ffa766;
+	--warning: #f39bcb;
 	--title: "Familjen Grotesk Variable", system-ui, sans-serif;
 	--text: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
 	--code: "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace;
@@ -19,7 +19,7 @@
 
 *, ::before, ::after { box-sizing: border-box; }
 html { scroll-padding-top: 1.5rem; -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--page); color: var(--ink); font: 1.0625rem/1.6 var(--text); }
+body { margin: 0; overflow-x: clip; background: var(--page); color: var(--ink); font: 1.0625rem/1.6 var(--text); }
 h1, h2 { margin: 0; font-family: var(--title); font-weight: 700; line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; }
 p { margin: .75rem 0; text-wrap: pretty; }
 a { color: var(--link); text-underline-offset: .18em; }
@@ -31,7 +31,9 @@ code { font-family: var(--code); font-size: .94em; }
 :not(pre) > code { padding: .1em .35em; border-radius: 4px; background: var(--panel); overflow-wrap: anywhere; }
 
 .inside { width: min(100% - 2.5rem, var(--wide)); margin-inline: auto; }
-.button { display: inline-block; padding: .75rem 1.4rem; border-radius: 8px; background: var(--orange); color: #111; font-weight: 650; text-decoration: none; }
-.button:hover { filter: brightness(1.08); }
+.button { display: inline-block; padding: .75rem 1.4rem; border: 1px solid var(--orange); border-radius: 12px; background: var(--orange); color: #111; font-weight: 650; text-decoration: none; transition: filter .15s, background .15s; }
+.button:hover { filter: brightness(1.1); }
+.button.quiet { background: none; border-color: var(--line); color: var(--ink); }
+.button.quiet:hover { background: var(--panel); }
 
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }

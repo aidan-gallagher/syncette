@@ -11,9 +11,10 @@ interface Props {
 </details>
 
 <style>
-	details { margin: .5rem 0; border-radius: 8px; background: var(--warning-soft); }
-	summary { padding: .7rem 1rem; color: var(--warning); font-weight: 600; cursor: pointer; }
-	div { padding: 0 1rem .8rem; }
-	div :global(:first-child) { margin-top: 0; }
-	div :global(:last-child) { margin-bottom: 0; }
+	details { border-bottom: 1px solid var(--line); }
+	summary { padding: .9rem 0; color: var(--quiet); font-weight: 600; cursor: pointer; }
+	summary:hover, [open] summary { color: var(--ink); }
+	div { padding-bottom: 1.25rem; }
+	div > :global(:first-child) { margin-top: 0; }
+	div > :global(:last-child) { margin-bottom: 0; }
 </style>

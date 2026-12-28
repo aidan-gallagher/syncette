@@ -2,27 +2,20 @@
 interface Props {
 	id: string;
 	title: string;
-	place: "On your laptop" | "On your phone";
 }
-const { id, title, place } = Astro.props;
+const { id, title } = Astro.props;
 ---
 
-<section id={id} data-step>
-	<p>{place}</p>
+<section id={id}>
 	<h2>{title}</h2>
 	<slot />
-	<label><input type="checkbox" data-done={id} /> Done</label>
 </section>
 
 <style>
-	section { padding-block: 0 2rem; margin-bottom: 2.5rem; border-bottom: 2px solid var(--line); }
-	/* The numbers match the list of steps at the side. */
-	section { counter-increment: step; }
-	h2::before { content: counter(step) ". "; }
-	section > p { margin: 0 0 .3rem; color: var(--quiet); }
-	h2 { margin-bottom: 1rem; font-size: clamp(1.6rem, 3.5vw, 2.1rem); }
-	label { display: inline-flex; align-items: center; gap: .6rem; margin-top: 1rem; padding: .5rem 0; font-weight: 600; cursor: pointer; }
-	input { width: 1.35rem; height: 1.35rem; accent-color: var(--orange); }
-	section :global(ol) { margin: 1rem 0; padding-left: 1.4rem; }
-	section :global(ol > li) { margin: .55rem 0; padding-left: .3rem; }
+	section { counter-increment: step; padding-top: clamp(3.5rem, 8vw, 6rem); }
+	h2 { margin-bottom: 1.5rem; font-size: clamp(2rem, 5vw, 3.4rem); letter-spacing: -.035em; }
+	h2::before { content: counter(step); margin-right: .45em; color: var(--orange); }
+	section :global(ol) { margin: 1.25rem 0; padding-left: 1.4rem; }
+	section :global(ol > li) { margin: .6rem 0; padding-left: .3rem; }
+	section :global(li::marker) { color: var(--quiet); }
 </style>
