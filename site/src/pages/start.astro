@@ -1,0 +1,63 @@
+---
+import Page from "../layouts/Page.astro";
+
+const files = import.meta.glob<string>("../logos/*.svg", { query: "?raw", import: "default", eager: true });
+const logo = (name: string) => files[`../logos/${name}.svg`].replace(/<title>.*?<\/title>/, "").replace("<svg", '<svg aria-hidden="true"');
+
+interface Option { name: string; about: string; logo: string; label: string; link: string }
+const SECTIONS: { title: string; about: string; options: Option[] }[] = [
+	{
+		title: "Set up your server",
+		about: "It passes your files between devices, but can’t read them.",
+		options: [
+			{ name: "Cloudflare", about: "In your own account", logo: logo("cloudflare"), label: "Deploy to Cloudflare", link: "https://deploy.workers.cloudflare.com/?url=https://github.com/aidan-gallagher/syncette" },
+		],
+	},
+	{
+		title: "Set up your devices",
+		about: "Then open your server’s address to see how to connect.",
+		options: [
+			// TODO: nothing builds this file yet.
+			{ name: "Debian and Ubuntu", about: "Linux", logo: logo("debian"), label: "Download .deb", link: "/syncette.deb" },
+			{ name: "Android", about: "11 or later", logo: logo("android"), label: "Download .apk", link: "/syncette.apk" },
+		],
+	},
+];
+---
+
+<Page title="Get started with Syncette" description="Set up your server, then download Syncette for your devices.">
+	<div class="inside start">
+		{SECTIONS.map(({ title, about, options }, n) => (
+			<section>
+				<h2><span>{n + 1}</span> {title}</h2>
+				<p>{about}</p>
+				<div class="options">
+					{options.map(({ name, about, logo, label, link }) => (
+						<div class="card">
+							<div class="logo" set:html={logo} />
+							<div class="name"><h3>{name}</h3><p>{about}</p></div>
+							<a class="button" href={link} target={link.startsWith("http") ? "_blank" : undefined} rel="noopener">{label}</a>
+						</div>
+					))}
+				</div>
+			</section>
+		))}
+	</div>
+</Page>
+
+<style>
+	.start { max-width: 60rem; padding-bottom: 6rem; }
+	section { padding-top: clamp(2.5rem, 7vh, 5rem); }
+	h2 { font-size: clamp(2.2rem, 5vw, 3.6rem); letter-spacing: -.04em; }
+	h2 span { margin-right: .2em; color: var(--orange); }
+	section > p { margin: .75rem 0 1.75rem; color: var(--quiet); font-size: 1.15rem; }
+
+	.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 1rem; }
+	.card { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.25rem; min-height: 6.75rem; padding: 1.25rem 1.5rem; border: 1px solid var(--line); border-radius: 1.25rem; background: var(--panel); }
+	.logo { flex: none; width: 2.6rem; }
+	.logo :global(svg) { fill: currentColor; }
+	.name { flex: 1; min-width: 8rem; }
+	h3 { margin: 0; font: 700 1.25rem/1.25 var(--title); }
+	.name p { margin: .15rem 0 0; color: var(--quiet); font-size: .95rem; }
+	.card .button { padding: .65rem 1.1rem; }
+</style>
