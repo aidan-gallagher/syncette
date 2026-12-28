@@ -45,7 +45,7 @@ const ready = (hasKey: boolean) =>
 const PAIR = page(
 	// What apps show as a preview of the link.
 	"Notetide: add a device",
-	`<p>The notes from <b id="from">another device</b> will show up here, and stay in sync.</p>
+	`<p>The notes from your other device will show up here, and stay in sync.</p>
 <div id="phone" hidden>
 	<a class="button" id="open">Open the Notetide app</a>
 	<p>Nothing happens? <a href="https://notetide-site.aidangallagher.workers.dev/setup/#app">Install the app</a> first.</p>
@@ -60,9 +60,7 @@ const PAIR = page(
 </ul>
 <script>
 	const given = new URLSearchParams(location.hash.slice(1));
-	if (given.get("from")) document.getElementById("from").textContent = given.get("from");
 	if (given.get("vault") && given.get("code") && given.get("secret")) {
-		// Without the names, which could hold characters that a terminal takes for something else.
 		const link = location.origin + "/pair#" + new URLSearchParams({ vault: given.get("vault"), code: given.get("code"), secret: given.get("secret") });
 		if (/Android/.test(navigator.userAgent)) {
 			document.getElementById("open").href = link.replace(/^https?/, "notetide");

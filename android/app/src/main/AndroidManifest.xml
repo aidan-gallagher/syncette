@@ -11,7 +11,7 @@
 		</intent>
 	</queries>
 
-	<!-- No backup, because it would hold the token that gives access to the notes. -->
+	<!-- No backup, because it would hold the token and the key, which give access to the notes. -->
 	<application
 		android:name=".NotetideApp"
 		android:allowBackup="false"

@@ -74,7 +74,7 @@ The app keeps a folder on your phone in sync. It needs a 64-bit phone with Andro
 2. Install it. With the phone connected to the computer, run `adb install -r app/build/outputs/apk/release/app-release.apk`. Or send that file to the phone, and open it there.
 3. Open **Notetide**, press **Allow**, and allow all files access.
 4. Press **Choose**, and pick your notes folder. It has to be in the phone's shared storage, such as `Documents`, because Notetide cannot see Obsidian's private storage.
-5. Run `notetide add-device` on your computer, and scan the QR code with the phone's camera. Press **Open the Notetide app** on the page, then **Connect**. You can also paste the link into the app. If the page has no such button, update your server with `npm run deploy`.
+5. Run `notetide add-device` on your computer, and scan the QR code with the phone's camera. Press **Open the Notetide app** on the page, then **Connect**. You can also paste the link into the app.
 6. Press **Open Accessibility**, and turn on **Notetide**. If it is greyed out:
    1. Try to turn it on once.
    2. Open the app info, press the three dots at the top, and choose **Allow restricted settings**.
@@ -85,7 +85,7 @@ The app then syncs while Obsidian is open, and once more after you leave. To syn
 
 | Command | What it does |
 |---|---|
-| `notetide connect <folder> <address or link>` | Keeps a folder in sync, from now on. A recovery code works in place of a link |
+| `notetide connect <folder> <address or link>` | Keeps a folder in sync, from now on. To use a recovery code, leave out the address, and paste the code when it asks |
 | `notetide disconnect <folder>` | Stops syncing a folder on this computer. Your notes stay in it |
 | `notetide add-device` | Shows a code for a phone, or a link for a computer |
 | `notetide remove-device <name>` | Cuts off a lost or old device |
@@ -102,7 +102,7 @@ If you have several folders, add the folder at the end of `add-device`, `remove-
 
 **See what it did:** `journalctl --user -u 'notetide@*'`
 
-**Let an AI agent edit your notes:** give the agent a folder of its own, and [sync before and after its work](docs/laptop-client.md#sharing-a-vault-with-an-ai-agent).
+**Let an AI agent edit your notes:** give the agent a folder of its own, and [sync before and after its work](docs/laptop-client.md#if-an-agent-and-you-edit-the-same-note).
 
 ## More
 

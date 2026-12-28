@@ -16,7 +16,6 @@
 | The client is written in Rust. | It is one small program that needs little memory. The Android app uses the same engine. |
 | Devices merge whole versions of a file, not single letters. | Nobody types in one note on two devices at once. [The server's page](server.md#how-a-change-syncs) explains how it works. |
 | Devices [encrypt](encryption.md) files and paths before sending them. | The server only has to keep them, so it never needs to read them. |
-| The server stays in TypeScript. | Pairing, devices and file storage already work. |
 | The code stays in this repository. | The client and server have to agree on their messages, and the tests need both. |
 
 ## How it works

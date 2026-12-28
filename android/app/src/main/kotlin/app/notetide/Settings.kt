@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
 import java.io.File
+import java.net.URI
 
 const val OBSIDIAN = "md.obsidian"
 /** How deep to look for vaults in the phone's storage. */
@@ -47,3 +48,6 @@ fun webLink(pasted: String): String {
 	val isLocal = Regex("^(localhost|127\\.0\\.0\\.1)[:/]").containsMatchIn(rest)
 	return (if (isLocal) "http://" else "https://") + rest
 }
+
+/** The server that a pasted or opened link leads to. Returns null if it is not a link. */
+fun serverOf(pasted: String): String? = runCatching { URI(webLink(pasted)).host }.getOrNull()

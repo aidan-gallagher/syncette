@@ -33,12 +33,11 @@ Somebody who takes a stolen, unlocked device can read your notes. A copy of the 
 
 **Somebody who controls the server** means whoever can use your Cloudflare account, or change the code that runs there. They cannot read your notes, or change the words in them without a device noticing. They can:
 
-- delete files
+- delete files, or replace them with other content from the vault
 - bring back old versions of files
-- swap which content belongs to which path
 - send a page that steals the key, if you [open a link in a browser](#the-phones-qr-code)
 
-A device moves a file that the server says was deleted to `.notetide/trash`, and keeps it there for 30 days.
+A device moves a file that the server says was deleted to `.notetide/trash`, and keeps it there for 30 days. **A file that is replaced does not go to the trash,** because that looks like an ordinary edit from another device. So keep a backup that does not depend on the server.
 
 ## How a new device gets the key
 
@@ -81,13 +80,13 @@ The recovery code brings your notes back if you lose every device. `notetide` sh
 notetide recovery-code
 ```
 
-To use it, give it to `connect` in place of a link:
+To use it, run this, and paste the code when `notetide` asks:
 
 ```bash
-notetide connect ~/notes '<code>'
+notetide connect ~/notes
 ```
 
-To keep the code out of your shell's history, leave it off, and paste it when `notetide` asks.
+You can also add the code to the end of the command, like a link. But then it ends up in your shell's history, and other users of the computer can see it while the command runs.
 
 - **Save it straight away,** in a password manager or on paper, and not in your notes.
 - **It holds the key itself.** Anyone who has it can read your notes.

@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Write};
-use std::os::unix::fs::MetadataExt;
+use std::ops::Deref;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::sleep;
@@ -45,6 +46,23 @@ pub struct Scan {
 	pub blocked: Vec<(String, String)>,
 }
 
+/// A path for a file that is still being written. What is left there is removed when this is dropped.
+pub struct Temporary(PathBuf);
+
+impl Deref for Temporary {
+	type Target = Path;
+
+	fn deref(&self) -> &Path {
+		&self.0
+	}
+}
+
+impl Drop for Temporary {
+	fn drop(&mut self) {
+		let _ = fs::remove_file(&self.0);
+	}
+}
+
 #[derive(Clone)]
 pub struct Folder {
 	root: PathBuf,
@@ -58,11 +76,13 @@ impl Folder {
 	pub fn open(root: &Path) -> Result<Self> {
 		let own = root.join(OWN_FOLDER);
 		fs::create_dir_all(&own).map_err(|error| Error::at(&own, &error))?;
+		// Others on this computer must not read the key, or copies of private notes. A phone's shared storage has no permissions.
+		let _ = fs::set_permissions(&own, fs::Permissions::from_mode(0o700));
 		let trial = own.join("a?b");
 		let is_strict = File::create(&trial).is_err();
 		let _ = fs::remove_file(&trial);
 		let folder = Self { root: root.to_owned(), ignores_case: root.join(OWN_FOLDER.to_uppercase()).exists(), is_strict };
-		// Keeps the token out of a repository, if the folder is one.
+		// Keeps the key and the token out of a repository, if the folder is one.
 		let ignore = own.join(".gitignore");
 		if !ignore.exists() {
 			fs::write(&ignore, "*\n").map_err(|error| Error::at(&ignore, &error))?;
@@ -202,12 +222,11 @@ impl Folder {
 		fs::read(self.full(path)).ok().filter(|bytes| crypt.hash(bytes) == hash)
 	}
 
-	/// A path for a file that is still being written.
-	pub fn temporary(&self) -> Result<PathBuf> {
+	pub fn temporary(&self) -> Result<Temporary> {
 		static FILES: AtomicUsize = AtomicUsize::new(0);
 		let folder = self.own("tmp");
 		fs::create_dir_all(&folder).map_err(|error| Error::at(&folder, &error))?;
-		Ok(folder.join(FILES.fetch_add(1, Ordering::Relaxed).to_string()))
+		Ok(Temporary(folder.join(FILES.fetch_add(1, Ordering::Relaxed).to_string())))
 	}
 
 	/// Puts a finished file in its place at once, so that no program ever reads half of it.
@@ -232,7 +251,7 @@ impl Folder {
 	/// Like `put`, for a text.
 	pub fn write(&self, path: &str, text: &[u8], expected: Option<Stat>) -> Result<Option<Stat>> {
 		let temporary = self.temporary()?;
-		File::create(&temporary)
+		File::create(&*temporary)
 			.and_then(|mut file| file.write_all(text).and_then(|()| file.sync_all()))
 			.map_err(|error| Error::at(&temporary, &error))?;
 		self.put(path, &temporary, expected)
@@ -259,9 +278,7 @@ impl Folder {
 	pub fn copy(&self, from: &str, to: &str) -> Result<()> {
 		let target = self.full(to);
 		let temporary = self.temporary()?;
-		fs::copy(self.full(from), &temporary).and_then(|_| fs::hard_link(&temporary, &target).or_else(|_| fs::rename(&temporary, &target))).map_err(|error| Error::at(&target, &error))?;
-		let _ = fs::remove_file(&temporary);
-		Ok(())
+		fs::copy(self.full(from), &*temporary).and_then(|_| fs::hard_link(&*temporary, &target).or_else(|_| fs::rename(&*temporary, &target))).map_err(|error| Error::at(&target, &error))
 	}
 
 	pub fn trash(&self, path: &str) -> Result<()> {

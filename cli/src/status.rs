@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use notetide_engine::{Connection, Device, Error, Place, Report, is_syncing, utc, waiting};
+use notetide_engine::{Connection, Device, Error, Place, Report, is_syncing, plain, utc, waiting};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -143,7 +143,7 @@ impl Look {
 		};
 		let mut text = format!("{}: {state}\n", short(&self.folder));
 		for (path, message) in &self.notes.problems {
-			text += &format!("  Cannot sync {path}: {message}\n");
+			text += &format!("  Cannot sync {}: {}\n", plain(path), plain(message));
 		}
 		for device in self.devices.iter().flat_map(|(_, devices)| devices) {
 			let is_this = self.devices.as_ref().is_some_and(|(this, _)| device.id == *this);

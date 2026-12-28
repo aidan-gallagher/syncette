@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::{fs, mem};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -399,17 +399,12 @@ impl Syncer {
 			(file, result)
 		};
 		in_parallel(files, download, |(file, result)| {
-			let result = result.and_then(|temporary| {
-				let placed = self.place(&file, &temporary, disk);
-				let _ = fs::remove_file(&temporary);
-				placed
-			});
-			result.or_else(|error| self.fail(&file.id, &file.path, error, failed))
+			result.and_then(|temporary| self.place(&file, &temporary, disk)).or_else(|error| self.fail(&file.id, &file.path, error, failed))
 		})
 	}
 
 	/// Puts a version from the server in the folder. Does nothing if the file here changed again, because the next round sees to that.
-	fn place(&mut self, file: &FileInfo, temporary: &PathBuf, disk: &mut Disk) -> Result<()> {
+	fn place(&mut self, file: &FileInfo, temporary: &Path, disk: &mut Disk) -> Result<()> {
 		let known = self.state.records().get(&file.id).cloned();
 		let is_deleted_here = known.as_ref().is_some_and(|record| !disk.files.contains_key(&record.path));
 		let path = known.as_ref().filter(|_| !is_deleted_here).map_or(&file.path, |record| &record.path).clone();
@@ -619,12 +614,7 @@ impl Syncer {
 			let hash = change.hash.as_deref().expect("content to send");
 			let upload = || match &source {
 				Source::Bytes(bytes) => server.upload(hash, bytes),
-				Source::File(path) => {
-					let temporary = folder.temporary()?;
-					let sent = server.upload_file(hash, path, &temporary);
-					let _ = fs::remove_file(&temporary);
-					sent
-				}
+				Source::File(path) => server.upload_file(hash, path, &folder.temporary()?),
 			};
 			let send = || {
 				if matches!(source, Source::Bytes(_)) {
@@ -707,7 +697,7 @@ impl Syncer {
 }
 
 /// The text of a file that was just fetched, if it is one that can be merged.
-fn text_of(path: &str, temporary: &PathBuf) -> Option<String> {
+fn text_of(path: &str, temporary: &Path) -> Option<String> {
 	let is_small = fs::metadata(temporary).is_ok_and(|data| data.len() <= MAX_TEXT_BYTES);
 	if can_merge(path) && is_small { fs::read_to_string(temporary).ok() } else { None }
 }

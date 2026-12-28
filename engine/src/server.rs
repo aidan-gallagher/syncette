@@ -14,6 +14,7 @@ use ureq::{Agent, AsSendBody, Body, http};
 use url::Url;
 
 use crate::crypt::Crypt;
+use crate::report::plain;
 use crate::rules::MAX_FILE_BYTES;
 use crate::{Error, Result};
 
@@ -24,6 +25,8 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(30);
 /// Starting a connection takes longer than a small file, so each transfer keeps its own.
 pub const TRANSFERS_AT_ONCE: usize = 32;
 const MAX_LIST_BYTES: u64 = 500_000_000;
+/// For every other answer. The longest has the versions of one file.
+const MAX_ANSWER_BYTES: u64 = 10_000_000;
 /// Content is a little larger when it is encrypted.
 const MAX_SEALED_BYTES: u64 = MAX_FILE_BYTES + 100_000;
 
@@ -119,7 +122,7 @@ fn connect(server: &str, path: &str, body: &Value) -> Result<Welcome> {
 	let response = agent().post(format!("{server}{API}{path}")).send_json(body).map_err(offline)?;
 	let status = response.status().as_u16();
 	let is_conflict = status == 409;
-	read_json(response, |error| if is_conflict { Error::NeedsLink } else { Error::Refused(error) })
+	read_json(response, MAX_ANSWER_BYTES, |error| if is_conflict { Error::NeedsLink } else { Error::Refused(error) })
 }
 
 #[derive(Clone)]
@@ -183,7 +186,8 @@ impl Server {
 	}
 
 	pub fn devices(&self) -> Result<Vec<Device>> {
-		self.call("devices", &Value::Null)
+		let devices: Vec<Device> = self.call("devices", &Value::Null)?;
+		Ok(devices.into_iter().map(|device| Device { name: plain(&device.name), ..device }).collect())
 	}
 
 	pub fn remove_device(&self, id: &str) -> Result<()> {
@@ -201,8 +205,8 @@ impl Server {
 			.header("Authorization", self.authorization())
 			.send_json(json!({ "type": kind, "request": request }))
 			.map_err(offline)?;
-		let is_removed = response.status() == 401;
-		read_json::<Reply<T>>(response, |error| if is_removed { Error::Removed } else { Error::Refused(error) }).map(|reply| reply.result)
+		let limit = if kind == "list" { MAX_LIST_BYTES } else { MAX_ANSWER_BYTES };
+		read_answer::<Reply<T>>(response, limit).map(|reply| reply.result)
 	}
 
 	pub fn upload(&self, hash: &str, content: &[u8]) -> Result<()> {
@@ -229,8 +233,7 @@ impl Server {
 			.header("Checksum", checksum)
 			.send(sealed)
 			.map_err(offline)?;
-		let is_removed = response.status() == 401;
-		read_json::<Value>(response, |error| if is_removed { Error::Removed } else { Error::Refused(error) }).map(|_| ())
+		read_answer::<Value>(response, MAX_ANSWER_BYTES).map(|_| ())
 	}
 
 	/// Decrypts content to a file, and makes sure that it is complete.
@@ -253,10 +256,7 @@ impl Server {
 		if response.status() == 200 {
 			return Ok(response.into_body());
 		}
-		let is_removed = response.status() == 401;
-		Err(read_json::<Value>(response, |error| if is_removed { Error::Removed } else { Error::Refused(error) })
-			.err()
-			.unwrap_or_else(|| Error::Offline("It did not send the file".into())))
+		Err(read_answer::<Value>(response, MAX_ANSWER_BYTES).err().unwrap_or_else(|| Error::Offline("It did not send the file".into())))
 	}
 
 	fn address(&self) -> String {
@@ -291,8 +291,14 @@ fn agent() -> Agent {
 		.new_agent()
 }
 
+/// Reads an answer to a device that was connected.
+fn read_answer<T: DeserializeOwned>(response: http::Response<Body>, limit: u64) -> Result<T> {
+	let is_removed = response.status() == 401;
+	read_json(response, limit, |error| if is_removed { Error::Removed } else { Error::Refused(error) })
+}
+
 /// Reads an answer. Anything but JSON comes from something between here and the server, or from a server that is failing.
-fn read_json<T: DeserializeOwned>(mut response: http::Response<Body>, refused: impl Fn(String) -> Error) -> Result<T> {
+fn read_json<T: DeserializeOwned>(mut response: http::Response<Body>, limit: u64, refused: impl Fn(String) -> Error) -> Result<T> {
 	#[derive(Deserialize)]
 	struct Refusal {
 		error: String,
@@ -301,9 +307,9 @@ fn read_json<T: DeserializeOwned>(mut response: http::Response<Body>, refused: i
 	if status.is_server_error() && status != 503 || status == 429 {
 		return Err(Error::Offline(format!("It answered {status}")));
 	}
-	let text = response.body_mut().with_config().limit(MAX_LIST_BYTES).read_to_string().map_err(offline)?;
+	let text = response.body_mut().with_config().limit(limit).read_to_string().map_err(offline)?;
 	if let Ok(Refusal { error }) = serde_json::from_str(&text) {
-		return Err(refused(error));
+		return Err(refused(plain(&error)));
 	}
 	if status == 404 {
 		return Err(Error::Offline("It has no Notetide server of this version. If it is yours, update it with \"npm run deploy\"".into()));

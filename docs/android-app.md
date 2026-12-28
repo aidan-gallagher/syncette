@@ -109,7 +109,7 @@ The emulator ran Android 17 and Obsidian 1.16.2. The times are for the release b
 | Work while Obsidian is open | About 1% of one processor core, and 56 MB of memory, with 1,500 notes | To measure the battery use |
 | Fetching 1,500 small notes | 16 seconds | To measure with a real vault |
 
-**If the app misses too many openings on a phone,** it can stay connected all the time instead, with a permanent notification. That uses more battery, but notes are already current when you open them. [lsync](https://github.com/nytafar/livesync-native), a similar app, works this way.
+**If the app misses too many openings on a phone,** it can stay connected all the time instead, with a permanent notification. That uses more battery, but notes are already current when you open them.
 
 Until a phone has confirmed these results, use the app with a test folder.
 

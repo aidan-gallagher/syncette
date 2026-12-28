@@ -40,7 +40,7 @@ impl State {
 	pub fn open(folder: &Path) -> Result<Self> {
 		fs::create_dir_all(folder).map_err(|error| Error::at(folder, &error))?;
 		let path = folder.join("state.db");
-		// Made here first, because it holds the token, which others on this computer must not read.
+		// Made here first, because it holds the token and the key, which others on this computer must not read.
 		OpenOptions::new().create(true).append(true).mode(0o600).open(&path).map_err(|error| Error::at(&path, &error))?;
 		let db = Connection::open(&path)?;
 		db.busy_timeout(std::time::Duration::from_secs(5))?;

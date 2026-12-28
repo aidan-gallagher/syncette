@@ -75,6 +75,13 @@ class AppTest {
 	}
 
 	@Test
+	fun `says which server a link really leads to`() {
+		assertEquals("notes.example.com", serverOf("notetide connect ~/notes 'https://notes.example.com/pair#vault=a&code=b'"))
+		assertEquals("evil.example.com", serverOf("notetide://notes.example.com@evil.example.com/pair#vault=a"))
+		for (wrong in listOf("", "nonsense", "https://", "https://notes.example.com\\@evil.example.com/pair")) assertEquals(null, serverOf(wrong))
+	}
+
+	@Test
 	fun `says how things are`() {
 		val status = Status("notes", synced = 0)
 		assertEquals("Synced 5 min ago", headline(status, 5 * 60_000))

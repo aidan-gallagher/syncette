@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf, absolute};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use notetide_engine::{Connection, Device, Error, Look as Watching, Place, Report, Vault, create, disconnect, pair};
+use notetide_engine::{Connection, Device, Error, Look as Watching, Place, Report, Vault, create, disconnect, pair, plain};
 use qrcode::QrCode;
 use qrcode::render::unicode::Dense1x2;
 use serde_json::{Value, json};
@@ -134,15 +134,20 @@ fn main() -> ExitCode {
 	};
 	match result {
 		Ok(Answer { text, json }) => {
-			if is_json { println!("{json:#}") } else { println!("{}", text.trim_end()) }
+			if is_json { println!("{json:#}") } else { println!("{}", printable(text.trim_end())) }
 			ExitCode::SUCCESS
 		}
 		Err(problem) => {
 			// Programs find everything in one place, and the exit code tells them that it failed.
-			if is_json { println!("{:#}", problem.to_json()) } else { eprintln!("{}", problem.to_text()) }
+			if is_json { println!("{:#}", problem.to_json()) } else { eprintln!("{}", printable(&problem.to_text())) }
 			ExitCode::from(problem.exit_code())
 		}
 	}
+}
+
+/// File names can have characters in them that a terminal would obey.
+fn printable(text: &str) -> String {
+	text.split('\n').map(plain).collect::<Vec<_>>().join("\n")
 }
 
 fn run(Cli { command, json }: Cli) -> Result<Answer> {
@@ -220,7 +225,7 @@ impl Asker {
 
 	/// Starts a vault, or joins one, whichever the address or link is for. Returns whether it started one.
 	fn join(&self, place: &Place, folder: &Path, address: Option<String>, name: &str) -> Result<bool> {
-		let question = "Paste your server's address. If another computer is connected already,\nrun \"notetide add-device\" there, and paste the link that it shows:";
+		let question = "Paste your server's address. If another computer is connected already,\nrun \"notetide add-device\" there, and paste the link that it shows. If you lost every device, paste your recovery code:";
 		let missing = || Problem::from(Error::NotConnected(folder.to_owned()));
 		let mut address = address.or_else(|| self.ask(question)).ok_or_else(missing)?;
 		let mut key = var("NOTETIDE_KEY").ok();
@@ -252,7 +257,7 @@ impl Asker {
 	/// Returns the files that could not sync, with the reason.
 	fn sync_once(&self, folder: &Path) -> std::result::Result<BTreeMap<String, String>, Error> {
 		let is_quiet = self.json;
-		let print = move |report| if !is_quiet { println!("{report}") };
+		let print = move |report: Report| if !is_quiet { println!("{}", plain(&report.to_string())) };
 		let mut vault = Vault::open(&Place::new(folder), print)?;
 		let in_sync = vault.sync()?;
 		Notes::read(folder).finish(folder, in_sync, vault.problems().clone());
@@ -271,15 +276,16 @@ fn add_device(folder: &Path) -> Result<Answer> {
 	let code = QrCode::new(&link).map_err(|error| Problem::new("failed", error.to_string()))?.render::<Dense1x2>().build();
 	let command = format!("notetide connect ~/notes '{link}'");
 	let text = format!(
-		"{code}\nOn a phone, scan this code, or paste this link into the app:\n\n  {link}\n\nOn another computer, run:\n\n  {command}\n\nThe link works once, within ten minutes. Anyone who has it can read your notes, so do not share it."
+		"{code}\nThis connects one more device to the notes in {}.\n\nOn a phone, scan this code, or paste this link into the app:\n\n  {link}\n\nOn another computer, run:\n\n  {command}\n\nThe link works once, within ten minutes. Anyone who has it can read your notes, so do not share it.",
+		short(folder)
 	);
-	Ok(Answer { text, json: json!({ "link": link, "command": command, "validForSeconds": 600 }) })
+	Ok(Answer { text, json: json!({ "path": folder, "link": link, "command": command, "validForSeconds": 600 }) })
 }
 
 fn recovery_code(folder: &Path) -> Result<Answer> {
 	let code = Connection::open(&Place::new(folder))?.recovery()?;
 	let text = format!(
-		"Save this recovery code in a password manager, or on paper:\n\n  {code}\n\nYour notes are encrypted on the server. If you lose every device, only this code brings them back:\nuse it with \"notetide connect\", in place of a link. Anyone who has it can read your notes, at any time."
+		"Save this recovery code in a password manager, or on paper:\n\n  {code}\n\nYour notes are encrypted on the server. If you lose every device, only this code brings them back:\nrun \"notetide connect <folder>\", and paste it when that asks. Anyone who has it can read your notes, at any time."
 	);
 	Ok(Answer { text, json: json!({ "recoveryCode": code }) })
 }
@@ -352,7 +358,7 @@ fn watch(folder: &Path) -> Result<Answer> {
 	let mut vault = Vault::open(&Place::new(folder), move |report| {
 		notes.hear(&at, &report);
 		if !matches!(report, Report::Finished { .. }) {
-			println!("{report}");
+			println!("{}", plain(&report.to_string()));
 		}
 	})?;
 	vault.watch(Watching::WhenTold)?;

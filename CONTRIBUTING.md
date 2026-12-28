@@ -28,7 +28,7 @@ npm install
 npm run typecheck
 npm test                  # the server
 npm run test:client       # the command against the server, about a minute
-cargo test --workspace    # merging, ignore rules and files
+cargo test --workspace    # merging, encryption, ignore rules and files
 RANDOM_RUNS=10 npx vitest run random   # three folders where anything happens at any time. Run it after changing how files sync
 ```
 

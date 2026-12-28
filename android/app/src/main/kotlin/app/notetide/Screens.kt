@@ -111,10 +111,12 @@ fun SetUp(status: Status, access: Access, link: String, setLink: (String) -> Uni
 	}
 	Section("3. Connect it") {
 		Small("On your computer, run  notetide add-device  and scan the code that it shows with this phone's camera. Then press the button on the page that opens.")
+		val server = serverOf(link)
 		val missing = when {
 			!access.files -> "First let Notetide use your files, in step 1."
 			folder == null -> "First choose your notes folder, in step 2."
 			link.isBlank() -> "Scan the code or paste the link first."
+			server == null -> "This is not a complete link. Copy the whole link again."
 			else -> null
 		}
 		val keyboard = LocalSoftwareKeyboardController.current
@@ -134,6 +136,8 @@ fun SetUp(status: Status, access: Access, link: String, setLink: (String) -> Uni
 			singleLine = true,
 		)
 		folder?.let { Small("Files that are already in ${shortPath(it)} are kept, and go to your other devices too.") }
+		// Any web page can open a link in this app, so it has to show where the notes would go.
+		server?.let { Small("They will sync through the server $it.") }
 		Button(start, enabled = missing == null && !status.isBusy) { Text("Connect") }
 		missing?.let { Small(it) }
 		if (status.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())

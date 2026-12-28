@@ -54,7 +54,7 @@ impl Problem {
 	}
 }
 
-/// What people type when they have not read the help yet, and what earlier versions had.
+/// What people type when they have not read the help yet.
 fn likely(typed: &str) -> Option<&'static str> {
 	Some(match typed {
 		"add" | "create" | "folder" | "init" | "install" | "join" | "login" | "pair" | "resume" | "setup" | "start" | "up" => "connect <folder> <address or link>",

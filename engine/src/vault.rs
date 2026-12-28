@@ -31,7 +31,7 @@ impl Place {
 		Self { folder: folder.to_owned(), state: folder.join(OWN_FOLDER) }
 	}
 
-	/// For a folder that others can read. The records hold a token, which gives access to the notes.
+	/// For a folder that others can read. The records hold the token and the key, which give access to the notes.
 	pub fn with_private_state(folder: &Path, state: &Path) -> Self {
 		Self { folder: folder.to_owned(), state: state.to_owned() }
 	}

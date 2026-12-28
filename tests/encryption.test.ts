@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { readdirSync, statSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import type { AddressInfo, Server, Socket } from "node:net";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -30,6 +31,37 @@ const spoiled = (text: string) => (text.startsWith("A") ? "B" : "A") + text.slic
 
 const connectOnce = (folder: Folder, address: string) => json(["connect", folder.path, address, "--no-background"]);
 const list = async (vault: Connection) => (await call(vault, { type: "list" })).reply as { result: FileInfo[] };
+
+it("has the format that the docs describe", () => {
+	const key = Buffer.from(Array.from({ length: 32 }, (_, index) => index));
+	// The engine's own tests have the same values, and so has `docs/encryption.md`.
+	expect(hashOf(key, "hello")).toBe("05f734d40e09af5923981a828dc65862c492f1330277bd4aa8abc3c44671925d");
+	expect(sealContent(key, "hello").toString("hex")).toBe("c49af572f9914fd905033af51d008924e98498baca");
+	expect(sealPath(key, "a.md")).toBe("deW-fFI6LuxDTfOXciEG8aMPlUEvVRUgYVZwMXc0TFbpZmT0CjOiwj32sKAQO4HFTrSPp-MEgybPYKw8");
+});
+
+describe.concurrent("what somebody else sees on this computer", () => {
+	it("is nothing of the key, or of copies of notes", async () => {
+		const folder = await Folder.paired(await newVault());
+		expect(statSync(folder.full(".notetide")).mode & 0o777).toBe(0o700);
+	});
+
+	it("shows no text from other devices that a terminal would obey", async () => {
+		const vault = await newVault();
+		const folder = await Folder.paired(vault, {}, "\x1b]52;c;ZXZpbA==\x07\n  Fake line\x9b2J");
+		await save(vault, "\x1b[2Jevil\nname.md", "text");
+		const output = [
+			(await notetide("sync", folder.path)).stdout,
+			(await notetide("remove-device", "nobody", folder.path).catch((error: { stderr: string }) => ({ stdout: error.stderr }))).stdout,
+		];
+		expect(output[0]).toContain("evil");
+		expect(output[1]).toContain("Fake line");
+		for (const text of output) {
+			expect(text).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
+			expect(text).not.toMatch(/^(name\.md|  Fake)/m);
+		}
+	});
+});
 
 describe("what the server gets to see", () => {
 	const words = ["Xylophonetext", "Marzipanfile", "Quokkafolder", "Platypusbinary", "Wombatedit", "Narwhalmoved", "Axolotlfolder", "Capybaradeleted", "Ocelotsecond"];
@@ -180,6 +212,8 @@ describe.concurrent("damaged content on the server", () => {
 			expect(await json(["sync", b.path])).toMatchObject({ code: 1, error: "not_synced", message: "Some files are not in sync: note.md" });
 			expect(b.files()).toEqual({ ...own, "other.md": "other\nchanged\n" });
 			expect(b.trash()).toEqual([]);
+			// Otherwise each try would fill the disk a little more.
+			expect(readdirSync(b.full(".notetide/tmp"))).toEqual([]);
 			expect(await list(vault)).toEqual(server);
 		}
 		const c = new Folder();

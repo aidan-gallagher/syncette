@@ -1,6 +1,11 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+/// Text from another device or the server, without characters that a terminal would obey.
+pub fn plain(text: &str) -> String {
+	text.replace(char::is_control, "\u{fffd}")
+}
+
 /// What happened during a sync.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Report {

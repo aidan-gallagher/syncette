@@ -23,11 +23,12 @@ async function connect(server: string, path: string, body: object): Promise<Omit
 
 export const create = async (server: string, code: string | undefined, device: string): Promise<Connection> => ({ ...(await connect(server, "", { code, device })), key: newKey() });
 
-/** Joins with a code, and with the secret that came with it. The first device of an invited vault has no secret, and makes a key. */
-export async function join(server: string, vault: string, code: string, device: string, secret?: string): Promise<Connection> {
+/** Joins with a code, and with the secret that came with it. */
+export async function join(server: string, vault: string, code: string, device: string, secret = ""): Promise<Connection> {
 	const { locked, ...connection } = await connect(server, `/${vault}/join`, { code, device });
-	return { ...connection, key: secret && locked ? unlock(vault, secret, locked) : newKey() };
+	return { ...connection, key: unlock(vault, secret, locked!) };
 }
+
 export const newVault = (server = inject("server")) => create(server, SERVER_KEY, "First device");
 
 export async function call(connection: Connection, call: Call): Promise<{ status: number; reply: CallReply }> {

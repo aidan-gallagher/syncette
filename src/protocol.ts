@@ -50,12 +50,8 @@ export interface Calls {
 	invite: { request: string; result: string };
 	/** Returns a code that lets a device join at any time. It is always the same one. */
 	recovery: { request: undefined; result: string };
-	/** The same, for the first device of a new, empty vault on this server. */
-	inviteVault: { request: undefined; result: { vault: string; code: string } };
 	devices: { request: undefined; result: Device[] };
 	removeDevice: { request: string; result: null };
-	/** Renames the device that asks. */
-	renameDevice: { request: string; result: null };
 }
 
 export type Call = { [Type in keyof Calls]: { type: Type; request?: Calls[Type]["request"] } }[keyof Calls];

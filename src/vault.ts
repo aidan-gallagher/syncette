@@ -126,18 +126,10 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 					return { result: await this.invite(call.request) };
 				case "recovery":
 					return { result: await (await this.auth()).recoveryCode(this.ctx.id.name!) };
-				case "inviteVault": {
-					// The vault starts to exist when a device joins it.
-					const vault = crypto.randomUUID();
-					return { result: { vault, code: (await (await this.auth()).invite(vault)).code } };
-				}
 				case "devices":
 					return { result: this.devices() };
 				case "removeDevice":
 					this.removeDevice(String(call.request));
-					return { result: null };
-				case "renameDevice":
-					this.ctx.storage.sql.exec("UPDATE devices SET name = ? WHERE id = ?", deviceName(call.request), device);
 					return { result: null };
 				default:
 					return { error: "The server does not know this request. Update the server" };

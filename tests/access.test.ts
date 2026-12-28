@@ -36,11 +36,8 @@ describe("starting a vault", () => {
 		expect(await create(server, SERVER_KEY, "Laptop")).toHaveProperty("token");
 	});
 
-	it("also works by invitation, and is separate from the first", async () => {
-		const personal = await newVault();
-		const { vault, code } = await ask(personal, "inviteVault");
-		const work = await join(personal.server, vault, code, "Laptop");
-		await expect(join(personal.server, vault, code, "Thief")).rejects.toThrow("already used or has expired");
+	it("keeps it separate from others", async () => {
+		const [personal, work] = [await newVault(), await newVault()];
 		await save(personal, "personal.md", "p");
 		expect(await paths(work)).toEqual([]);
 		expect((await call({ ...personal, token: work.token }, list)).status).toBe(401);
@@ -161,11 +158,10 @@ describe("access", () => {
 		for (const path of ["", "/live", "/call", "/list"]) expect((await fetch(`${vault.server}${API}/${vault.vault}${path}`)).status).toBeGreaterThanOrEqual(400);
 	});
 
-	it("follows a new name", async () => {
-		const laptop = await newVault();
-		await ask(laptop, "renameDevice", "  Work laptop ");
-		expect((await ask(laptop, "devices")).map(({ name }) => name)).toEqual(["Work laptop"]);
-		await ask(laptop, "renameDevice", 7 as unknown as string);
-		expect((await ask(laptop, "devices")).map(({ name }) => name)).toEqual(["Unnamed device"]);
+	it("gives every device a sensible name", async () => {
+		for (const [given, name] of [["  Work laptop ", "Work laptop"], [" ", "Unnamed device"], [7, "Unnamed device"], ["x".repeat(100), "x".repeat(60)]]) {
+			const laptop = await create(inject("server"), SERVER_KEY, given as string);
+			expect((await ask(laptop, "devices")).map((device) => device.name)).toEqual([name]);
+		}
 	});
 });

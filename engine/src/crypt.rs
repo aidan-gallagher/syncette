@@ -320,7 +320,7 @@ mod tests {
 		}
 	}
 
-	/// Notes on servers are in this format, so it cannot change by accident. `tests/crypt.ts` has the same values, made by other code.
+	/// Notes on servers are in this format, so it cannot change by accident. `tests/encryption.test.ts` checks the same values with other code.
 	#[test]
 	fn keeps_its_format() {
 		let crypt = Crypt::from_bytes(&(0..32).collect::<Vec<_>>()).unwrap();

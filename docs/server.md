@@ -56,6 +56,7 @@ To merge, a device compares three texts: its own, the server's, and the version 
 | The encrypted content of every file, stored under its hash | The R2 bucket |
 | Old versions from the last 30 days | The list in the Durable Object, the content in the bucket |
 | Devices with their names, and used pairing links | The Durable Object |
+| The key that signs access codes, unless you set one, and which device came first | A Durable Object for the whole server |
 | The vault's key, locked, for each unused pairing link, for at most ten minutes | The Durable Object |
 
 A **hash** stands for a file's content. Devices make it with the vault's key, so it says nothing about the content to the server. Because one content always has the same hash in a vault, moving a file, or having it twice, uploads nothing.
@@ -74,9 +75,9 @@ A device sends the SHA-256 of the encrypted content with each upload, and the bu
 | `set` | Creates, changes, moves or deletes a file, if the device had its latest version and no other file has the path |
 | `versions` | Returns the versions of a file that the server still has |
 | Upload, download | Sends or fetches encrypted content by its hash |
-| `invite`, `inviteVault` | Makes a code that lets one more device join this vault, or a new one. `invite` also takes the locked key for that device |
+| `invite` | Takes the locked key for one more device, and makes a code that lets that device join |
 | `recovery` | Returns the code that goes in the vault's [recovery code](encryption.md#the-recovery-code). It is always the same |
-| `devices`, `removeDevice`, `renameDevice` | Manages the vault's devices |
+| `devices`, `removeDevice` | Lists the vault's devices, or removes one |
 
 Devices send these over HTTP. Each device also keeps a WebSocket open, on which the server says when another device changed a file. That message has the new version and hash, and the device then downloads the content.
 
@@ -98,7 +99,3 @@ Devices send these over HTTP. Each device also keeps a WebSocket open, on which 
 - **With a key,** anyone who knows the key can start a vault. To set one, run `npm run key`, which explains the rest.
 
 The server's key lets devices in, and does not decrypt anything. Changing it locks out every connected device, and cancels every recovery code.
-
-## Later
-
-- **A command to see and restore old versions.** The server keeps them from the start.

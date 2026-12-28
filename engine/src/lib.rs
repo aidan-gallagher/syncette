@@ -14,8 +14,8 @@ mod vault;
 mod watch;
 
 pub use error::Error;
-pub use report::Report;
-pub use rules::{IGNORE_FILE, utc};
+pub use report::{Report, plain};
+pub use rules::utc;
 pub use server::Device;
 pub use vault::{Connection, Controls, Place, Vault, create, disconnect, is_syncing, pair, waiting};
 pub use watch::Look;
