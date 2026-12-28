@@ -11,6 +11,7 @@ class NotetideApp : Application() {
 		super.onCreate()
 		Native.init(this)
 		settings = Settings(this)
+		settings.keepOldWay(isWatching())
 		sync = Sync(this, settings)
 	}
 }

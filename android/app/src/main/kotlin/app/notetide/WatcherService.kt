@@ -1,6 +1,8 @@
 package app.notetide
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -9,6 +11,12 @@ import android.view.accessibility.AccessibilityEvent
 
 /** While Android switches screens, another app can show up for a moment. */
 private const val SURE_AFTER_MS = 1000L
+
+/** Whether the user turned on [WatcherService] in Android's settings. */
+fun Context.isWatching(): Boolean {
+	val on = Secure.getString(contentResolver, Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+	return on.split(":").any { ComponentName.unflattenFromString(it) == ComponentName(this, WatcherService::class.java) }
+}
 
 /**
  * Notices when one of the chosen apps opens and closes. Android keeps this running, and starts it again if needed.

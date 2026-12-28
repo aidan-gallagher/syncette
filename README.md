@@ -75,9 +75,12 @@ The app keeps a folder on your phone in sync. It needs a 64-bit phone with Andro
 3. Open **Notetide**, press **Allow**, and allow all files access.
 4. Press **Choose**, and pick your notes folder. It has to be in the phone's shared storage, such as `Documents`, because Notetide cannot see Obsidian's private storage.
 5. Run `notetide add-device` on your computer, and scan the QR code with the phone's camera. Press **Open the Notetide app** on the page, then **Connect**. You can also paste the link into the app.
-6. Choose when to sync:
-   - **While I use Obsidian** uses the least battery. Press **Open Accessibility**, and turn on **Notetide**. If it is greyed out, try to turn it on once. Then open the app info, press the three dots at the top, and choose **Allow restricted settings**.
-   - **Whenever the phone is unlocked** needs no accessibility permission, and notes are usually up to date before you open them. It uses more battery, and shows a notification that you can hide.
+The app now syncs whenever the phone is unlocked. Android shows a notification for this, which you can hide.
+
+**To use less battery,** choose **Only while I use Obsidian** in the app. This takes a few more steps:
+
+1. Press **Open Accessibility**, and turn on **Notetide**.
+2. If Android refuses, press **Open app info**, then the three dots at the top, then **Allow restricted settings**. Then do step 1 again.
 
 To sync at any other time, press **Sync now** in the app, or the **Sync notes** tile in Android's quick settings. [How the app works](docs/android-app.md)
 

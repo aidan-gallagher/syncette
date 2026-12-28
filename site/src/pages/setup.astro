@@ -16,7 +16,7 @@ const STEPS = [
 	["laptop", "Connect your laptop"],
 	["app", "Get the app"],
 	["phone", "Connect your phone"],
-	["by-itself", "Let it sync by itself"],
+	["by-itself", "Choose when it syncs"],
 	["check", "Check that it works"],
 ];
 const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { type: "svg", margin: 2, color: { dark: "#0e3a53", light: "#ffffff" } });
@@ -109,13 +109,13 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 				</Stuck>
 			</Step>
 
-			<Step id="by-itself" title="Let it sync by itself" place="On your phone">
-				<p>Notetide can sync when you open Obsidian. To notice that, it needs a permission called Accessibility. Android blocks this at first for apps from outside its store, so you unlock it once.</p>
-				<p>You can skip this step, and press <strong>Sync now</strong> in the app instead.</p>
+			<Step id="by-itself" title="Choose when it syncs" place="On your phone">
+				<p>Your notes now sync whenever the phone is unlocked. Android asks whether Notetide may show a notification for this. It syncs either way. <strong>If you’re happy with that, go on to the next step.</strong></p>
+				<p>To use less battery, Notetide can sync only while you use Obsidian. To notice that, it needs a permission called Accessibility. Android blocks this at first for apps from outside its store, so you unlock it once.</p>
 				<ol class="screens">
 					<li>
 						<Screen image={denied} alt="Android’s message: App was denied access">
-							In Notetide, press <strong>Open Accessibility</strong>, then <strong>Notetide</strong>. Android refuses. Press <strong>Close</strong>, and go back.
+							In Notetide, choose <strong>Only while I use Obsidian</strong>. Press <strong>Open Accessibility</strong>, then <strong>Notetide</strong>. Android refuses. Press <strong>Close</strong>, and go back.
 						</Screen>
 					</li>
 					<li>
@@ -129,7 +129,7 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 						</Screen>
 					</li>
 				</ol>
-				<p>The app should now say <strong>Syncs by itself</strong>.</p>
+				<p>The app should now say <strong>✓ Set up in Android’s settings</strong>.</p>
 				<Stuck problem="Android says that Notetide gets full control of my phone">
 					<p>Android shows the same warning for every app with this permission. Notetide only uses it to see which app is open. It tells Android not to let it look through your screen, and it has no code to press or type anything.</p>
 				</Stuck>

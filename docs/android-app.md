@@ -1,6 +1,6 @@
 # How the Android app works
 
-**In short:** a small app keeps a folder of notes on an Android phone in sync. It syncs while Obsidian is open or, if you prefer, whenever the phone is unlocked. It also syncs when you press **Sync now**. It uses the same Rust engine as [the laptop client](laptop-client.md). [The README](../README.md#android) explains how to set it up.
+**In short:** a small app keeps a folder of notes on an Android phone in sync. It syncs whenever the phone is unlocked or, if you prefer, only while Obsidian is open. It also syncs when you press **Sync now**. It uses the same Rust engine as [the laptop client](laptop-client.md). [The README](../README.md#android) explains how to set it up.
 
 The app works on a Pixel 9 and in the emulator. [What is tested](#what-is-tested) lists what is not known yet.
 
@@ -13,8 +13,8 @@ The app works on a Pixel 9 and in the emulator. [What is tested](#what-is-tested
 | Decision | Reason |
 |---|---|
 | The app only syncs. | You read and edit in Obsidian, or any other app that opens files. |
-| The app syncs while Obsidian is open, unless you choose otherwise. | Notes only have to be current when you use them, so the app uses no connection the rest of the time. |
-| You can choose to sync whenever the phone is unlocked. | This needs no accessibility permission, and notes are usually current before you open them. It uses more battery. |
+| The app syncs whenever the phone is unlocked, unless you choose otherwise. | This works without more setup, and notes are usually current before you open them. |
+| You can choose to sync only while Obsidian is open. | This uses less battery, but needs the accessibility permission, which takes a few steps to turn on. |
 | The app never stays connected while the phone is locked. | It would have to keep the phone awake, for notes that nobody is looking at. |
 | The screens are in Kotlin, and the syncing is in Rust. | Android offers its features to Kotlin. One engine means the laptop and phone merge edits in the same way. |
 | Kotlin calls Rust through a small hand-written layer, not [UniFFI](https://github.com/mozilla/uniffi-rs). | Kotlin needs only seven functions, so generating the code is not worth it. |
@@ -47,12 +47,12 @@ You choose one of two options in the app:
 
 | Option | Connected | Needs | Costs |
 |---|---|---|---|
-| While you use Obsidian, or other apps that you choose | While one of those apps is open | The accessibility permission | The least battery |
 | Whenever the phone is unlocked | From unlocking until the screen turns off | Nothing more | More battery, and a notification that you can hide |
+| Only while you use Obsidian, or other apps that you choose | While one of those apps is open | The accessibility permission | The least battery |
 
-The first option is the default. **Sync now** works with both.
+The first option is the default. A phone that already had the accessibility permission before the app offered a choice keeps the second. **Sync now** works with both.
 
-### While you use Obsidian
+### Only while you use Obsidian
 
 _Opening Obsidian connects the app, and leaving Obsidian sends your last edits before the app disconnects._
 
@@ -109,7 +109,7 @@ The engine checks the server's certificate in Android's way, so certificates tha
 | Permission | What it is for | Without it |
 |---|---|---|
 | All files access | Reads and writes the notes folder | The app cannot sync |
-| Accessibility | Tells the app which app is in front | You can sync whenever the phone is unlocked instead |
+| Accessibility | Tells the app which app is in front | The app can only sync whenever the phone is unlocked |
 | Notifications | Shows that the app keeps running, if it syncs whenever the phone is unlocked | Syncing works, without the notification |
 
 With the accessibility permission, the app asks Android only for the name of the app in front. It does not ask to read what is on the screen.
@@ -133,7 +133,7 @@ The emulator ran Android 17 and Obsidian 1.16.2. The times are for the release b
 | An edit made and left with no network | Sent the next time Obsidian opens | To confirm |
 | Android ends the app, or the phone restarts | The app recovers, without being opened | To confirm |
 | Work while Obsidian is open | About 1% of one processor core, and 56 MB of memory, with 1,500 notes | To measure the battery use |
-| Unlocking the phone, if you chose to sync then | Connects, and a note changed while it was locked arrives in about 1 second | To confirm |
+| Unlocking the phone, if the app syncs then | Connects, and a note changed while it was locked arrives in about 1 second | To confirm |
 | Turning the screen on without unlocking | Stays disconnected | To confirm |
 | Restarting the phone, updating the app, or Android ending it, with that choice | The app connects again, without being opened | To confirm |
 | Changing the choice while connected | Only the new choice counts | To confirm |

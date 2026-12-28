@@ -204,11 +204,17 @@ fun Home(
 	var trigger by remember { mutableStateOf(settings.trigger) }
 	// Syncing works without it too, so the answer does not matter.
 	val askToNotify = rememberLauncherForActivityResult(RequestPermission()) {}
+	LaunchedEffect(trigger) {
+		if (trigger == Trigger.UNLOCK && Build.VERSION.SDK_INT >= 33 && !settings.askedToNotify) {
+			settings.askedToNotify = true
+			askToNotify.launch(POST_NOTIFICATIONS)
+		}
+	}
 	var apps by remember { mutableStateOf(settings.apps) }
 	var isChoosing by remember { mutableStateOf(false) }
 	var isLeaving by remember { mutableStateOf(false) }
 	val names = remember { allApps() }
-	val chosen = names.filter { it.id in apps }.joinToString(" or ") { it.name }.ifEmpty { "an app that you choose" }
+	val chosen = names.filter { it.id in apps }.joinToString(" or ") { it.name }.ifEmpty { "certain apps" }
 
 	Section(headline(status, now), isUrgent = status.failure != null) {
 		Small(shortPath(status.folder.orEmpty()))
@@ -221,32 +227,27 @@ fun Home(
 	}
 
 	Section("When to sync") {
-		Option("While I use $chosen", "Uses the least battery. Needs Android's accessibility permission.", trigger == Trigger.APP) {
+		Option("Whenever the phone is unlocked", "Works right away. Notes are usually up to date before you open them. Android shows a notification, which you can hide.", trigger == Trigger.UNLOCK) {
+			trigger = Trigger.UNLOCK
+			choose(Trigger.UNLOCK)
+		}
+		Option("Only while I use $chosen", if (access.watching) "Uses less battery. ✓ Set up in Android's settings." else "Uses less battery, but takes a few steps in Android's settings.", trigger == Trigger.APP) {
 			trigger = Trigger.APP
 			choose(Trigger.APP)
 		}
-		Option("Whenever the phone is unlocked", "Notes are usually up to date before you open them. Uses more battery, and shows a notification.", trigger == Trigger.UNLOCK) {
-			trigger = Trigger.UNLOCK
-			choose(Trigger.UNLOCK)
-			if (Build.VERSION.SDK_INT >= 33) askToNotify.launch(POST_NOTIFICATIONS)
-		}
+		if (trigger == Trigger.APP) TextButton({ isChoosing = true }) { Text("Choose apps") }
 	}
 
-	if (trigger == Trigger.UNLOCK) {
-		if (access.watching) Section("Accessibility is not needed any more") {
-			Small("You can turn off Notetide there.")
-			TextButton(openAccessibility) { Text("Open Accessibility") }
-		}
-	} else Section(if (access.watching) "Syncs by itself" else "Turn on syncing by itself") {
-		if (access.watching) {
-			Small("Your notes sync while you use $chosen, and once more after you leave.")
-		} else {
-			Small("Android only tells Notetide which app is open if you turn on Notetide under Accessibility. Notetide cannot read your screen.")
-			Button(openAccessibility) { Text("Open Accessibility") }
-			Small("Is it greyed out there? Try to turn it on once. Then open the app info, press the three dots at the top, and choose Allow restricted settings.")
-			TextButton(openAppInfo) { Text("Open app info") }
-		}
-		TextButton({ isChoosing = true }) { Text("Choose apps") }
+	if (trigger == Trigger.APP && !access.watching) Section("Finish setting this up") {
+		Small("Until then, your notes only sync when you press Sync now.")
+		Small("1. Open Accessibility, press Notetide, and turn it on. Android then tells Notetide which app is open. Notetide cannot read your screen.")
+		Button(openAccessibility) { Text("Open Accessibility") }
+		Small("2. Did Android refuse? Open the app info, press the three dots at the top, and choose Allow restricted settings. Then do step 1 again.")
+		OutlinedButton(openAppInfo) { Text("Open app info") }
+	}
+	if (trigger == Trigger.UNLOCK && access.watching) Section("Accessibility is not needed any more") {
+		Small("You can turn off Notetide there.")
+		TextButton(openAccessibility) { Text("Open Accessibility") }
 	}
 
 	if (status.problems.isNotEmpty()) Section("These files do not sync") { status.problems.forEach { Small(it) } }

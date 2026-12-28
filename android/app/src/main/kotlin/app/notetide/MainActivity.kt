@@ -1,6 +1,5 @@
 package app.notetide
 
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -11,7 +10,6 @@ import android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS
 import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
 import android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
 import android.provider.Settings.Global
-import android.provider.Settings.Secure
 import android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -73,11 +71,6 @@ class MainActivity : ComponentActivity() {
 	private fun choose(trigger: Trigger) {
 		notetide.sync.choose(trigger)
 		UnlockedService.update(this)
-	}
-
-	private fun isWatching(): Boolean {
-		val on = Secure.getString(contentResolver, Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-		return on.split(":").any { ComponentName.unflattenFromString(it) == ComponentName(this, WatcherService::class.java) }
 	}
 
 	private fun openFileAccess() = startActivity(Intent(ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, thisApp()))

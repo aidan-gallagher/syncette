@@ -21,8 +21,18 @@ class Settings(context: Context) {
 		set(value) = saved.edit().putString("folder", value).apply()
 
 	var trigger: Trigger
-		get() = if (saved.getBoolean("unlocked", false)) Trigger.UNLOCK else Trigger.APP
+		get() = if (saved.getBoolean("unlocked", true)) Trigger.UNLOCK else Trigger.APP
 		set(value) = saved.edit().putBoolean("unlocked", value == Trigger.UNLOCK).apply()
+
+	/** A phone that was set up before there was a choice keeps syncing in the way that it did. */
+	fun keepOldWay(isWatching: Boolean) {
+		if (!saved.contains("unlocked")) trigger = if (isWatching) Trigger.APP else Trigger.UNLOCK
+	}
+
+	/** Whether the user was asked to allow the notification. Once is enough. */
+	var askedToNotify: Boolean
+		get() = saved.getBoolean("askedToNotify", false)
+		set(value) = saved.edit().putBoolean("askedToNotify", value).apply()
 
 	/** The apps that notes sync for. */
 	var apps: Set<String>
