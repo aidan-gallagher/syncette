@@ -1,19 +1,16 @@
-/* The colours of a printed sea chart: buff land, blue shallows, white deep water, and magenta only for warnings. */
+/* The black and orange of the logo. Magenta is only for warnings, because orange is everywhere. */
 :root {
 	color-scheme: light dark;
-	--water: light-dark(#fff, #0a2433);
-	--shallow: light-dark(#e6f3f8, #103448);
-	--shoal: light-dark(#c3e1ec, #1a4a63);
-	--land: #f8e7ae;
-	--on-land: #0e3a53;
-	--ink: light-dark(#0e3a53, #e3f0f6);
-	--quiet: light-dark(#44677b, #a3c2d1);
-	--wave: #1b82b4;
-	--link: light-dark(#12658f, #7cc6e8);
-	--button: light-dark(#0e3a53, #f8e7ae);
-	--on-button: light-dark(#fff, #0e3a53);
+	--page: light-dark(#fff, #111);
+	--panel: light-dark(#f3f2f1, #1f1d1c);
+	--line: light-dark(#dcd9d6, #3b3734);
+	--ink: light-dark(#111, #f3f1ef);
+	--quiet: light-dark(#5e5955, #b5afaa);
+	--orange: #ff7a1a;
+	--orange-soft: light-dark(#ffe3cc, #4a2a12);
+	--link: light-dark(#a84300, #ffa766);
 	--warning: light-dark(#a11d68, #f39bcb);
-	--warning-soft: light-dark(#fbeaf3, #3b1c3a);
+	--warning-soft: light-dark(#fbeaf3, #3a1d2e);
 	--title: "Familjen Grotesk Variable", system-ui, sans-serif;
 	--text: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
 	--code: "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace;
@@ -22,19 +19,19 @@
 
 *, ::before, ::after { box-sizing: border-box; }
 html { scroll-padding-top: 1.5rem; -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--water); color: var(--ink); font: 1.0625rem/1.6 var(--text); }
+body { margin: 0; background: var(--page); color: var(--ink); font: 1.0625rem/1.6 var(--text); }
 h1, h2 { margin: 0; font-family: var(--title); font-weight: 700; line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; }
 p { margin: .75rem 0; text-wrap: pretty; }
 a { color: var(--link); text-underline-offset: .18em; }
-:focus-visible { outline: 3px solid var(--wave); outline-offset: 3px; border-radius: 4px; }
+:focus-visible { outline: 3px solid var(--orange); outline-offset: 3px; border-radius: 4px; }
 img, svg { display: block; max-width: 100%; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 code { font-family: var(--code); font-size: .94em; }
-:not(pre) > code { padding: .1em .35em; border-radius: 4px; background: var(--shallow); overflow-wrap: anywhere; }
+:not(pre) > code { padding: .1em .35em; border-radius: 4px; background: var(--panel); overflow-wrap: anywhere; }
 
 .inside { width: min(100% - 2.5rem, var(--wide)); margin-inline: auto; }
-.button { display: inline-block; padding: .75rem 1.4rem; border-radius: 8px; background: var(--button); color: var(--on-button); font-weight: 650; text-decoration: none; }
-.button:hover { filter: brightness(1.15); }
+.button { display: inline-block; padding: .75rem 1.4rem; border-radius: 8px; background: var(--orange); color: #111; font-weight: 650; text-decoration: none; }
+.button:hover { filter: brightness(1.08); }
 
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }

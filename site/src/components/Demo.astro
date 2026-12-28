@@ -2,16 +2,13 @@
 const NOTE = "Saturday\n\n- oat milk\n- lemons\n- ring Mum back";
 ---
 
-<div class="sea" data-demo>
-	<svg class="wave" viewBox="0 0 2400 200" preserveAspectRatio="none" aria-hidden="true">
-		<path class="back" d="M0 70c100-50 200-50 300 0s200 50 300 0 200-50 300 0 200 50 300 0 200-50 300 0 200 50 300 0 200-50 300 0 200 50 300 0V200H0z"></path>
-		<path class="front" d="M0 100c100 45 200 45 300 0s200-45 300 0 200 45 300 0 200-45 300 0 200 45 300 0 200-45 300 0 200 45 300 0 200-45 300 0V200H0z"></path>
-	</svg>
+<div class="demo" data-demo>
 	<div class="devices inside">
 		<div class="laptop">
 			<label for="on-laptop">Shopping.md <span>on your laptop</span></label>
 			<textarea id="on-laptop" rows="6" spellcheck="false" autocomplete="off">{NOTE}</textarea>
 		</div>
+		<div class="way" aria-hidden="true"><i></i></div>
 		<div class="phone">
 			<label for="on-phone">Shopping.md <span>on your phone</span></label>
 			<textarea id="on-phone" rows="6" spellcheck="false" autocomplete="off">{NOTE}</textarea>
@@ -21,13 +18,9 @@ const NOTE = "Saturday\n\n- oat milk\n- lemons\n- ring Mum back";
 </div>
 
 <style>
-	.sea { position: relative; isolation: isolate; margin-top: 1rem; padding-top: 1.5rem; padding-bottom: 2rem; overflow: hidden; }
-	.wave { position: absolute; inset: 7rem auto 0 0; z-index: -1; width: max(200%, 100rem); max-width: none; height: calc(100% - 7rem); }
-	.back { fill: var(--shoal); }
-	.front { fill: var(--wave); }
-
-	.devices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 17rem); align-items: end; gap: clamp(1.5rem, 8vw, 7rem); max-width: 58rem; }
-	.laptop, .phone { display: flex; flex-direction: column; background: var(--land); color: var(--on-land); border: 8px solid #0b2b3e; }
+	.demo { margin-top: 3rem; padding-block: 3rem 2rem; background: #111; border-block: 1px solid light-dark(#111, var(--line)); }
+	.devices { display: grid; grid-template-columns: minmax(0, 1fr) clamp(3rem, 10vw, 8rem) minmax(0, 17rem); align-items: end; max-width: 60rem; }
+	.laptop, .phone { display: flex; flex-direction: column; background: #fff; color: #111; border: 8px solid #3b3734; }
 	.laptop { border-radius: 14px 14px 4px 4px; border-bottom-width: 20px; }
 	.phone { border-radius: 30px; border-width: 9px; }
 	label { padding: .8rem 1.1rem 0; font-weight: 650; }
@@ -36,22 +29,29 @@ const NOTE = "Saturday\n\n- oat milk\n- lemons\n- ring Mum back";
 	.laptop textarea { min-height: 13rem; }
 	.phone textarea { min-height: 17rem; }
 	textarea:focus { outline: none; }
-	.laptop:focus-within, .phone:focus-within { outline: 3px solid var(--wave); outline-offset: 3px; box-shadow: 0 0 0 3px var(--land); }
+	.laptop:focus-within, .phone:focus-within { border-color: var(--orange); }
 	.state { margin-block: 1.5rem 0; min-height: 1.6em; color: #fff; font-weight: 600; text-align: center; }
 
+	/* The line between the devices, and the file that travels along it. */
+	.way { position: relative; align-self: center; height: 4px; background: #3b3734; }
+	.way i { position: absolute; top: 50%; left: 0; width: 1.25rem; height: 1.5rem; margin: -.75rem 0 0 -.625rem; border-radius: 3px 8px 3px 3px; background: var(--orange); opacity: 0; }
+
 	@media (max-width: 44rem) {
-		.devices { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+		.devices { grid-template-columns: minmax(0, 1fr); }
 		.laptop textarea, .phone textarea { min-height: 0; font-size: 1rem; }
-		.phone { width: min(100%, 17rem); justify-self: end; }
+		.phone { width: min(100%, 17rem); justify-self: center; }
+		.way { justify-self: center; width: 4px; height: 3.5rem; }
+		.way i { top: 0; left: 50%; }
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
-		/* The wave sits still until a note travels. Then it runs towards the other device. */
-		.wave { transition: transform 1.1s cubic-bezier(.4, 0, .2, 1); transform: translateX(-25%); }
-		.to-phone .wave { transform: translateX(-12.500%); }
-		.to-laptop .wave { transform: translateX(-37.500%); }
+		.to-phone i, .to-laptop i { animation: across .6s cubic-bezier(.4, 0, .2, 1); }
+		.to-laptop i { animation-direction: reverse; }
 		.arrived { animation: arrive .7s ease-out; }
-		@keyframes arrive { from { background: #a9d8ec; } }
+		@keyframes across { from { left: 0; opacity: 1; } to { left: 100%; opacity: 1; } }
+		@keyframes down { from { top: 0; opacity: 1; } to { top: 100%; opacity: 1; } }
+		@keyframes arrive { from { background: #ffcfa8; } }
+		@media (max-width: 44rem) { .to-phone i, .to-laptop i { animation-name: down; } }
 	}
 </style>
 
@@ -71,6 +71,8 @@ const NOTE = "Saturday\n\n- oat milk\n- lemons\n- ring Mum back";
 			state.textContent = "Typing…";
 			pause = window.setTimeout(() => {
 				demo.classList.remove("to-phone", "to-laptop");
+				// Without this, sending the same way twice in a row would not animate again.
+				void demo.offsetWidth;
 				demo.classList.add(way);
 				state.textContent = "Saved. On its way…";
 				travel = window.setTimeout(() => {

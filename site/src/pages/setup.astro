@@ -19,7 +19,7 @@ const STEPS = [
 	["by-itself", "Choose when it syncs"],
 	["check", "Check that it works"],
 ];
-const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { type: "svg", margin: 2, color: { dark: "#0e3a53", light: "#ffffff" } });
+const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { type: "svg", margin: 2, color: { dark: "#111111", light: "#ffffff" } });
 ---
 
 <Page title="Set up Syncette" description="Start your own server, then connect your laptop and phone.">
@@ -159,9 +159,9 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 	.need + ul { margin: .75rem 0 3.5rem; padding-left: 1.2rem; }
 	.need + ul li { margin: .35rem 0; }
 
-	/* The tide comes in over the steps that you finish. */
+	/* Orange fills the list as you finish steps. */
 	nav { position: sticky; top: 1.5rem; align-self: start; }
-	nav ol { margin: 0; padding: 0; list-style: none; counter-reset: step; border-radius: 14px; overflow: hidden; background: linear-gradient(to bottom, var(--shoal) var(--tide, 0%), var(--shallow) var(--tide, 0%)); }
+	nav ol { margin: 0; padding: 0; list-style: none; counter-reset: step; border-radius: 14px; overflow: hidden; background: linear-gradient(to bottom, var(--orange-soft) var(--filled, 0%), var(--panel) var(--filled, 0%)); }
 	nav li { counter-increment: step; }
 	nav a { display: flex; gap: .7rem; padding: .7rem 1rem; color: inherit; line-height: 1.35; text-decoration: none; }
 	nav a::before { content: counter(step); min-width: 1ch; font-weight: 700; color: var(--link); }
@@ -174,11 +174,11 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 
 	.fields { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1rem; margin: 1.25rem 0; }
 	.fields label { font-weight: 600; }
-	.fields input { display: block; width: 100%; margin-top: .35rem; padding: .65rem .8rem; border: 1.5px solid var(--quiet); border-radius: 8px; background: var(--water); font: 1rem/1.4 var(--code); }
+	.fields input { display: block; width: 100%; margin-top: .35rem; padding: .65rem .8rem; border: 1.5px solid var(--quiet); border-radius: 8px; background: var(--page); font: 1rem/1.4 var(--code); }
 	.fields input::placeholder { color: var(--quiet); }
 
 	.get { display: grid; grid-template-columns: minmax(0, 1fr) 11rem; gap: 2.5rem; align-items: start; }
-	.code { border-radius: 10px; overflow: hidden; border: 1px solid var(--shoal); }
+	.code { border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
 	.beside { display: grid; grid-template-columns: minmax(0, 1fr) 14rem; gap: 2.5rem; margin-bottom: 1.5rem; }
 	.steps .screens { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.75rem; margin: 1.75rem 0; padding: 0; list-style: none; counter-reset: screen; }
 	.steps .screens li { margin: 0; padding: 0; }
@@ -248,17 +248,17 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 	}
 
 	const boxes = [...document.querySelectorAll<HTMLInputElement>("[data-done]")];
-	const tide = document.querySelector<HTMLElement>("nav[aria-label] ol")!;
-	function rise() {
+	const list = document.querySelector<HTMLElement>("nav[aria-label] ol")!;
+	function showDone() {
 		for (const box of boxes) document.querySelector(`[data-to="${box.dataset.done}"]`)!.classList.toggle("done", box.checked);
-		tide.style.setProperty("--tide", `${(boxes.filter((box) => box.checked).length / boxes.length) * 100}%`);
+		list.style.setProperty("--filled", `${(boxes.filter((box) => box.checked).length / boxes.length) * 100}%`);
 	}
 	for (const box of boxes) {
 		box.checked = saved.get(`done-${box.dataset.done}`) === "yes";
 		box.addEventListener("change", () => {
 			saved.set(`done-${box.dataset.done}`, box.checked ? "yes" : "");
-			rise();
+			showDone();
 		});
 	}
-	rise();
+	showDone();
 </script>

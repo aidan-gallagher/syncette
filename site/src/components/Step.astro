@@ -15,14 +15,14 @@ const { id, title, place } = Astro.props;
 </section>
 
 <style>
-	section { padding-block: 0 2rem; margin-bottom: 2.5rem; border-bottom: 2px solid var(--shoal); }
+	section { padding-block: 0 2rem; margin-bottom: 2.5rem; border-bottom: 2px solid var(--line); }
 	/* The numbers match the list of steps at the side. */
 	section { counter-increment: step; }
 	h2::before { content: counter(step) ". "; }
 	section > p { margin: 0 0 .3rem; color: var(--quiet); }
 	h2 { margin-bottom: 1rem; font-size: clamp(1.6rem, 3.5vw, 2.1rem); }
 	label { display: inline-flex; align-items: center; gap: .6rem; margin-top: 1rem; padding: .5rem 0; font-weight: 600; cursor: pointer; }
-	input { width: 1.35rem; height: 1.35rem; accent-color: var(--wave); }
+	input { width: 1.35rem; height: 1.35rem; accent-color: var(--orange); }
 	section :global(ol) { margin: 1rem 0; padding-left: 1.4rem; }
 	section :global(ol > li) { margin: .55rem 0; padding-left: .3rem; }
 </style>

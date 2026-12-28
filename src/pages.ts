@@ -8,7 +8,7 @@ const page = (title: string, body: string, heading = title) => `<!doctype html>
 	:root { color-scheme: light dark; }
 	body { font: 17px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1.25rem; }
 	li { margin: .5rem 0; }
-	a.button { display: block; margin: 1.5rem 0; padding: .9rem; border-radius: .6rem; background: #0e3a53; color: #fff; text-align: center; text-decoration: none; font-weight: 600; }
+	a.button { display: block; margin: 1.5rem 0; padding: .9rem; border-radius: .6rem; background: #ff7a1a; color: #111; text-align: center; text-decoration: none; font-weight: 600; }
 	code { padding: .1rem .35rem; border-radius: .3rem; background: #8883; overflow-wrap: anywhere; }
 	button { font: inherit; font-size: .85em; padding: .1rem .6rem; }
 	small, .small { font-size: .85em; opacity: .75; }

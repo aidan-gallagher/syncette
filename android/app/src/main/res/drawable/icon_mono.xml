@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The logo in one colour, for phones that tint their icons. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-	<group android:translateX="21.500" android:translateY="22">
-		<path android:strokeColor="#fff" android:strokeWidth="4" android:strokeLineJoin="round" android:pathData="M18,7h19.700L51,20.300V53a4,4 0,0 1,-4 4H18a4,4 0,0 1,-4 -4V11a4,4 0,0 1,4 -4z" />
-		<path android:strokeColor="#fff" android:strokeWidth="4" android:strokeLineCap="round" android:pathData="M22,17h8M22,25h10" />
-		<group>
-			<clip-path android:pathData="M14,7h37V53a4,4 0,0 1,-4 4H18a4,4 0,0 1,-4 -4z" />
-			<path android:fillColor="#fff" android:pathData="M8,64V51c8,-0.500 12.500,-5 16,-10.500C28,34 34,29.500 41,31c6.500,1.400 9.500,7 7.500,12.500 -0.300,0.900 -1.500,0.900 -1.700,0 -0.900,-3.800 -4.600,-5.200 -7.700,-3.400 -4,2.300 -3.600,9.400 2.900,11.400 4.500,1.400 8,0.800 14,-1.500v14z" />
-		</group>
+	<group android:translateX="30.240" android:translateY="30.240" android:scaleX="0.7425" android:scaleY="0.7425">
+		<path android:strokeColor="#fff" android:strokeWidth="10" android:pathData="M45 17.5C42.5 11.5 37.5 9 32 9C24.5 9 19 13.5 19 20C19 27.24 24.73 29.57 30.27 31.42" />
+		<path android:strokeColor="#fff" android:strokeWidth="10" android:pathData="M33.73 32.58C39.27 34.43 45 36.76 45 44C45 50.5 39.5 55 32 55C26.5 55 21.5 52.5 19 46.5" />
+		<path android:fillColor="#fff" android:pathData="M40,17.5a5,5 0,1 1,10 0a5,5 0,1 1,-10 0z" />
+		<path android:fillColor="#fff" android:pathData="M14,46.5a5,5 0,1 1,10 0a5,5 0,1 1,-10 0z" />
 	</group>
 </vector>
