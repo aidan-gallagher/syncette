@@ -2,20 +2,22 @@
 const files = import.meta.glob<string>("../logos/*.svg", { query: "?raw", import: "default", eager: true });
 const logo = (name: string) => files[`../logos/${name}.svg`].replace(/<title>.*?<\/title>/, "").replace("<svg", '<svg aria-hidden="true"');
 
-interface Option { name: string; about: string; logo: string; label: string; link: string }
+/** The newest release on GitHub. */
+const DOWNLOADS = "https://github.com/aidan-gallagher/syncette/releases/latest/download";
+
+interface Option { name: string; about: string; logo: string; label: string; link: string; newTab?: boolean }
 const SECTIONS: { title: string; options: Option[] }[] = [
 	{
 		title: "Set up your server",
 		options: [
-			{ name: "Cloudflare", about: "In your own account", logo: logo("cloudflare"), label: "Deploy to Cloudflare", link: "https://deploy.workers.cloudflare.com/?url=https://github.com/aidan-gallagher/syncette" },
+			{ name: "Cloudflare", about: "In your own account", logo: logo("cloudflare"), label: "Deploy to Cloudflare", link: "https://deploy.workers.cloudflare.com/?url=https://github.com/aidan-gallagher/syncette", newTab: true },
 		],
 	},
 	{
 		title: "Set up your devices",
 		options: [
-			// TODO: nothing builds this file yet.
-			{ name: "Debian and Ubuntu", about: "Linux", logo: logo("debian"), label: "Download .deb", link: "/syncette.deb" },
-			{ name: "Android", about: "11 or later", logo: logo("android"), label: "Download .apk", link: "/syncette.apk" },
+			{ name: "Debian and Ubuntu", about: "Linux", logo: logo("debian"), label: "Download .deb", link: `${DOWNLOADS}/syncette.deb` },
+			{ name: "Android", about: "11 or later", logo: logo("android"), label: "Download .apk", link: `${DOWNLOADS}/syncette.apk` },
 		],
 	},
 ];
@@ -26,11 +28,11 @@ const SECTIONS: { title: string; options: Option[] }[] = [
 		<section>
 			<h2><span>{n + 1}</span> {title}</h2>
 			<div class="options">
-				{options.map(({ name, about, logo, label, link }) => (
+				{options.map(({ name, about, logo, label, link, newTab }) => (
 					<div class="card">
 						<div class="logo" set:html={logo} />
 						<div class="name"><h3>{name}</h3><p>{about}</p></div>
-						<a class="button" href={link} target={link.startsWith("http") ? "_blank" : undefined} rel="noopener">{label}</a>
+						<a class="button" href={link} target={newTab ? "_blank" : undefined} rel="noopener">{label}</a>
 					</div>
 				))}
 			</div>

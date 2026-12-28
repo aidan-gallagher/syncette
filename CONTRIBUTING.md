@@ -62,6 +62,36 @@ The local server has no encrypted connections. After changing `engine/src/live.r
 ## Release it
 
 - **Server:** push to `main`. Cloudflare then runs the type checks and server tests, and deploys if they pass. It skips changes that only touch the website, the clients or the docs. To deploy by hand, run `npm run deploy`.
-- **Website:** `npm run deploy:site`. It also offers the Android app for download, so [build the app](android/README.md#build-and-install) first.
-- **Command:** `git pull`, `cargo install --path cli`, and `syncette connect <folder>` again, which puts the new version to use.
-- **Android app:** [build and install it](android/README.md#build-and-install) again.
+- **Website:** `npm run deploy:site`. Its download buttons point at the newest release on GitHub.
+- **Command and Android app:** publish a release on GitHub, as below.
+
+### Publish a release
+
+1. Set the new version in `Cargo.toml` (run `cargo check`, so that `Cargo.lock` follows) and in `versionName` in `android/app/build.gradle.kts`. Raise `versionCode` by one too.
+2. Commit and push that to `main`.
+3. Tag it and push the tag:
+
+   ```bash
+   git tag v1.2.3
+   git push origin v1.2.3
+   ```
+
+[GitHub Actions](.github/workflows/release.yml) then runs the tests, builds `syncette.deb` and `syncette.apk`, and publishes them. After installing a new `.deb`, run `syncette connect <folder>` again, which puts it to use.
+
+#### The signing key
+
+Releases of the Android app need these secrets in the repository's settings on GitHub:
+
+| Secret | What it is |
+|---|---|
+| `ANDROID_KEYSTORE` | The keystore file, as base64: `base64 -w0 syncette.keystore` |
+| `ANDROID_KEYSTORE_PASSWORD` | Its password |
+| `ANDROID_KEY_ALIAS` | The name of the key in it, `syncette` below |
+
+Create the keystore once, outside the repository:
+
+```bash
+keytool -genkeypair -keystore syncette.keystore -alias syncette -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Syncette"
+```
+
+**Back up the file and its password.** Android refuses an update that is signed with another key, so without them everyone has to uninstall the app to get a new version.

@@ -28,7 +28,9 @@ export JAVA_HOME=~/Android/jdk ANDROID_HOME=~/Android/Sdk
 $ANDROID_HOME/platform-tools/adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-The release build is signed with your computer's debug key for now. Android only accepts an update that is signed with the same key, so build updates on the same computer.
+Your own build is signed with your computer's debug key. Android only accepts an update that is signed with the same key, so build updates on the same computer. It also refuses to install your build over [a release from GitHub](../CONTRIBUTING.md#the-signing-key), or the other way round: uninstall the app first.
+
+To sign with another key, set `SYNCETTE_KEYSTORE` to the full path of the keystore, and `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`.
 
 ## See its log
 

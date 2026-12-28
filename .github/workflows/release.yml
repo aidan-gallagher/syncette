@@ -1,0 +1,223 @@
+# Tests everything, and builds the Linux package and the Android app. Pushing a tag such as v1.2.3 also publishes them.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # True only when a tag was pushed. Only then is the app signed with the real key, and anything published.
+  RELEASE: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag matches the versions in the code
+        if: env.RELEASE == 'true'
+        run: |
+          tag=${GITHUB_REF_NAME#v}
+          cargo=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          android=$(sed -n 's/^[[:space:]]*versionName = "\(.*\)"$/\1/p' android/app/build.gradle.kts)
+          if ! [[ $tag == "$cargo" && $tag == "$android" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml has '$cargo' and android/app/build.gradle.kts has '$android'"
+            exit 1
+          fi
+
+  test:
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            site/package-lock.json
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:client
+      - run: cargo test --workspace --locked
+
+      - name: Build the website
+        working-directory: site
+        run: |
+          npm ci
+          npm run build
+
+  linux:
+    needs: check
+    runs-on: ubuntu-24.04
+    env:
+      TARGET: x86_64-unknown-linux-musl
+      NFPM_VERSION: 2.49.2
+      NFPM_SHA256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install musl and the Rust target
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          rustup target add "$TARGET"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build the command
+        run: cargo build --release --locked -p syncette --target "$TARGET"
+
+      - name: Check that it needs no system libraries
+        run: |
+          headers=$(readelf --program-headers --dynamic "target/$TARGET/release/syncette")
+          if grep -E 'INTERP|NEEDED' <<<"$headers"; then
+            echo "::error::The program is not statically linked"
+            exit 1
+          fi
+
+      - name: Make the package
+        run: |
+          archive=nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/$archive"
+          echo "$NFPM_SHA256  $archive" | sha256sum -c
+          tar -xzf "$archive" nfpm
+          cd "$GITHUB_WORKSPACE"
+          VERSION=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          export VERSION
+          "$RUNNER_TEMP/nfpm" package --config packaging/nfpm.yaml --packager deb --target syncette.deb
+
+      - name: Install the package and run the command
+        run: |
+          sudo apt-get install -y ./syncette.deb
+          syncette --version
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: syncette.deb
+          if-no-files-found: error
+
+  android:
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools platforms;android-37.2 ndk;30.0.16248370
+
+      - name: Add the Rust targets
+        run: rustup target add aarch64-linux-android x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # The open-source cache. The default one has its own terms of use.
+          cache-provider: basic
+
+      - name: Get the signing key
+        if: env.RELEASE == 'true'
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          for name in ANDROID_KEYSTORE ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS; do
+            if [[ -z ${!name} ]]; then
+              echo "::error::The secret $name is missing. A release needs it to sign the app. See 'Release it' in CONTRIBUTING.md"
+              exit 1
+            fi
+          done
+          umask 077
+          base64 -d <<<"$ANDROID_KEYSTORE" >"$RUNNER_TEMP/release.keystore"
+          echo "SYNCETTE_KEYSTORE=$RUNNER_TEMP/release.keystore" >>"$GITHUB_ENV"
+
+      - name: Test and build the app
+        working-directory: android
+        env:
+          # Empty unless this is a release, so other builds never see the secrets.
+          ANDROID_KEYSTORE_PASSWORD: ${{ env.RELEASE == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ env.RELEASE == 'true' && secrets.ANDROID_KEY_ALIAS || '' }}
+        # Without the configuration cache, Gradle does not write the password to disk.
+        run: ./gradlew --no-configuration-cache :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Delete the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Check which key signed the app
+        run: |
+          apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          certificate=$("$apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk)
+          echo "$certificate"
+          if [[ $RELEASE == true && $certificate == *"CN=Android Debug"* ]]; then
+            echo "::error::The release is signed with a debug key"
+            exit 1
+          fi
+          cp android/app/build/outputs/apk/release/app-release.apk syncette.apk
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: syncette.apk
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [test, linux, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      # The website links to these names.
+      - name: Publish the release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum syncette.deb syncette.apk >SHA256SUMS
+          # A version such as 1.0.0-rc1 is for trying out, so the website keeps offering the one before.
+          prerelease=()
+          if [[ $GITHUB_REF_NAME == *-* ]]; then
+            prerelease=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" syncette.deb syncette.apk SHA256SUMS --verify-tag --generate-notes "${prerelease[@]}"

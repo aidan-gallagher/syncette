@@ -154,7 +154,7 @@ Until a phone has confirmed these results, use the app with a test folder.
 
 Google is [extending its registration rules worldwide during 2027](https://developer.android.com/developer-verification), so an app that is not registered will become harder to install.
 
-**Back up the app's signing key from the first release.** Android only accepts updates signed with the same key, and Google needs the key to register the app. The build uses your computer's debug key for now, so create a key to keep before you share the app.
+**Back up the app's signing key from the first release.** Android only accepts updates signed with the same key, and Google needs the key to register the app. Releases are signed with that key, and [your own builds](../android/README.md#build-and-install) with your computer's debug key.
 
 ## Later
 
