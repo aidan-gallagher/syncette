@@ -1,4 +1,4 @@
-//! The `notetide` command.
+//! The `syncette` command.
 
 mod problem;
 mod service;
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf, absolute};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use notetide_engine::{Connection, Device, Error, Look as Watching, Place, Report, Vault, create, disconnect, pair, plain};
+use syncette_engine::{Connection, Device, Error, Look as Watching, Place, Report, Vault, create, disconnect, pair, plain};
 use qrcode::QrCode;
 use qrcode::render::unicode::Dense1x2;
 use serde_json::{Value, json};
@@ -25,13 +25,13 @@ const DO_NOT_RESTART: u8 = 3;
 const HELP: &str = "\
 Keep a folder synced between your devices
 
-Usage: notetide <command> [--json]
+Usage: syncette <command> [--json]
 
   connect <folder> <address or link>  Keep this folder in sync, from now on
-  disconnect <folder>                 Stop syncing here. Your notes stay
+  disconnect <folder>                 Stop syncing here. Your files stay
   add-device                          Show a code for a phone, or a link for a computer
   remove-device <name>                Cut off a lost or old device
-  recovery-code                       Show the code that brings your notes back if you lose every device
+  recovery-code                       Show the code that brings your files back if you lose every device
   status                              Is it working? Lists your folders and devices
 
 Options:
@@ -68,9 +68,9 @@ struct Cli {
 enum Command {
 	/// Keep a folder in sync, from now on and after every login
 	Connect {
-		/// Your notes. Created if it does not exist
+		/// The folder to sync. Created if it does not exist
 		folder: PathBuf,
-		/// Your server's address on the first computer. On others, the link that "notetide add-device" shows on a connected one. If you lost them all, your recovery code
+		/// Your server's address on the first computer. On others, the link that "syncette add-device" shows on a connected one. If you lost them all, your recovery code
 		#[arg(value_name = "ADDRESS OR LINK")]
 		address: Option<String>,
 		/// What to call this device in the list of devices [default: the computer's name]
@@ -80,21 +80,21 @@ enum Command {
 		#[arg(long, hide = true)]
 		no_background: bool,
 	},
-	/// Stop syncing a folder on this computer. Your notes stay in it
+	/// Stop syncing a folder on this computer. Your files stay in it
 	Disconnect { folder: PathBuf },
 	/// Show a code for a phone, or a link for a computer. It works once, within ten minutes
 	AddDevice {
 		/// Needed only if several folders are connected
 		folder: Option<PathBuf>,
 	},
-	/// Cut off a lost or old device. It keeps the notes that it already has
+	/// Cut off a lost or old device. It keeps the files that it already has
 	RemoveDevice {
-		/// The name or ID that "notetide status" shows
+		/// The name or ID that "syncette status" shows
 		name: String,
 		/// Needed only if several folders are connected
 		folder: Option<PathBuf>,
 	},
-	/// Show the code that brings your notes back if you lose every device. Keep it private, and outside your notes
+	/// Show the code that brings your files back if you lose every device. Keep it private, and outside the folder
 	RecoveryCode {
 		/// Needed only if several folders are connected
 		folder: Option<PathBuf>,
@@ -206,29 +206,29 @@ impl Asker {
 			(_, false) => format!("{} is connected\n", short(folder)),
 		};
 		if is_new && in_background {
-			text += "\nTo add a phone or another computer, run: notetide add-device\n";
+			text += "\nTo add a phone or another computer, run: syncette add-device\n";
 		}
 		if starts_vault {
 			text += &match recovery_code(folder) {
 				Ok(Answer { text, .. }) => format!("\n{text}\n"),
-				Err(_) => format!("\nTo be able to get your notes back if you lose every device, run: notetide recovery-code {}\n", shell(folder)),
+				Err(_) => format!("\nTo be able to get your files back if you lose every device, run: syncette recovery-code {}\n", shell(folder)),
 			};
 		}
 		let problems = Notes::read(folder).problems();
 		let mut json = json!({ "path": folder, "state": state, "alreadyConnected": !is_new, "background": in_background, "problems": problems });
 		if starts_vault {
 			// Not the code itself, because what programs print is often kept, or sent on to an AI provider.
-			json["recoveryCommand"] = format!("notetide recovery-code {}", shell(folder)).into();
+			json["recoveryCommand"] = format!("syncette recovery-code {}", shell(folder)).into();
 		}
 		Ok(Answer { text, json })
 	}
 
 	/// Starts a vault, or joins one, whichever the address or link is for. Returns whether it started one.
 	fn join(&self, place: &Place, folder: &Path, address: Option<String>, name: &str) -> Result<bool> {
-		let question = "Paste your server's address. If another computer is connected already,\nrun \"notetide add-device\" there, and paste the link that it shows. If you lost every device, paste your recovery code:";
+		let question = "Paste your server's address. If another computer is connected already,\nrun \"syncette add-device\" there, and paste the link that it shows. If you lost every device, paste your recovery code:";
 		let missing = || Problem::from(Error::NotConnected(folder.to_owned()));
 		let mut address = address.or_else(|| self.ask(question)).ok_or_else(missing)?;
-		let mut key = var("NOTETIDE_KEY").ok();
+		let mut key = var("SYNCETTE_KEY").ok();
 		loop {
 			let is_link = address.contains('#') || address.ends_with("/pair");
 			let result = if is_link { pair(place, &address, name) } else { create(place, &address, key.as_deref(), name) };
@@ -237,7 +237,7 @@ impl Asker {
 					key = Some(rpassword::prompt_password("Your server's key: ").map_err(|error| Problem::new("needs_key", error.to_string()))?.trim().to_owned());
 				}
 				Err(Error::NeedsLink) if self.is_person => {
-					let question = "This server already has your notes. To connect this computer too,\nrun this on one that is already connected:\n\n  notetide add-device\n\nIf you lost every device, use your recovery code instead of a link.\n\nPaste it here:";
+					let question = "This server already has your files. To connect this computer too,\nrun this on one that is already connected:\n\n  syncette add-device\n\nIf you lost every device, use your recovery code instead of a link.\n\nPaste it here:";
 					address = self.ask(question).ok_or(Error::NeedsLink)?;
 				}
 				result => return Ok(result.map(|()| !is_link)?),
@@ -274,9 +274,9 @@ impl Asker {
 fn add_device(folder: &Path) -> Result<Answer> {
 	let link = Connection::open(&Place::new(folder))?.invite()?;
 	let code = QrCode::new(&link).map_err(|error| Problem::new("failed", error.to_string()))?.render::<Dense1x2>().build();
-	let command = format!("notetide connect ~/notes '{link}'");
+	let command = format!("syncette connect ~/my-folder '{link}'");
 	let text = format!(
-		"{code}\nThis connects one more device to the notes in {}.\n\nOn a phone, scan this code, or paste this link into the app:\n\n  {link}\n\nOn another computer, run:\n\n  {command}\n\nThe link works once, within ten minutes. Anyone who has it can read your notes, so do not share it.",
+		"{code}\nThis connects one more device to the files in {}.\n\nOn a phone, scan this code, or paste this link into the app:\n\n  {link}\n\nOn another computer, run:\n\n  {command}\n\nThe link works once, within ten minutes. Anyone who has it can read your files, so do not share it.",
 		short(folder)
 	);
 	Ok(Answer { text, json: json!({ "path": folder, "link": link, "command": command, "validForSeconds": 600 }) })
@@ -285,7 +285,7 @@ fn add_device(folder: &Path) -> Result<Answer> {
 fn recovery_code(folder: &Path) -> Result<Answer> {
 	let code = Connection::open(&Place::new(folder))?.recovery()?;
 	let text = format!(
-		"Save this recovery code in a password manager, or on paper:\n\n  {code}\n\nYour notes are encrypted on the server. If you lose every device, only this code brings them back:\nrun \"notetide connect <folder>\", and paste it when that asks. Anyone who has it can read your notes, at any time."
+		"Save this recovery code in a password manager, or on paper:\n\n  {code}\n\nYour files are encrypted on the server. If you lose every device, only this code brings them back:\nrun \"syncette connect <folder>\", and paste it when that asks. Anyone who has it can read your files, at any time."
 	);
 	Ok(Answer { text, json: json!({ "recoveryCode": code }) })
 }
@@ -293,7 +293,7 @@ fn recovery_code(folder: &Path) -> Result<Answer> {
 fn disconnect_folder(folder: &Path) -> Result<Answer> {
 	let place = Place::new(folder);
 	let mut answer = Answer {
-		text: format!("{} does not sync any more. Your notes are still in it", short(folder)),
+		text: format!("{} does not sync any more. Your files are still in it", short(folder)),
 		json: json!({ "path": folder, "state": "not_connected" }),
 	};
 	let connection = match Connection::open(&place) {
@@ -334,11 +334,11 @@ fn remove_device(name: &str, folder: &Path) -> Result<Answer> {
 		}
 	};
 	if device.id == connection.device() {
-		return Err(Problem::new("this_device", "That is this computer").next(format!("Run \"notetide disconnect {}\" instead", shell(folder))));
+		return Err(Problem::new("this_device", "That is this computer").next(format!("Run \"syncette disconnect {}\" instead", shell(folder))));
 	}
 	connection.remove_device(&device.id)?;
 	Ok(Answer {
-		text: format!("Removed {}. It keeps the notes that it already has", device.name),
+		text: format!("Removed {}. It keeps the files that it already has", device.name),
 		json: json!({ "removed": { "name": device.name, "id": device.id } }),
 	})
 }
@@ -347,7 +347,7 @@ fn show_status() -> Answer {
 	let looks: Vec<_> = known_folders().iter().map(|folder| Look::at(folder)).collect();
 	let mut text = looks.iter().map(Look::to_text).collect::<Vec<_>>().join("\n");
 	if looks.is_empty() {
-		text = "No folder is connected yet. To connect one, run:\n\n  notetide connect <folder> <your server's address, or a link from \"notetide add-device\" on another computer>\n".into();
+		text = "No folder is connected yet. To connect one, run:\n\n  syncette connect <folder> <your server's address, or a link from \"syncette add-device\" on another computer>\n".into();
 	}
 	Answer { text, json: json!({ "folders": looks.iter().map(Look::to_json).collect::<Vec<_>>() }) }
 }
@@ -405,7 +405,7 @@ fn find_folder(given: Option<PathBuf>) -> Result<PathBuf> {
 	match &service::folders()[..] {
 		[folder] => Ok(folder.clone()),
 		[] => Err(Problem::new("not_connected", "No folder on this computer is connected")
-			.next("Run this on a computer that is connected. To connect a folder here, run \"notetide connect <folder> <address or link>\"")),
+			.next("Run this on a computer that is connected. To connect a folder here, run \"syncette connect <folder> <address or link>\"")),
 		several => {
 			let names: Vec<_> = several.iter().map(|folder| shell(folder)).collect();
 			Err(Problem::new("which_folder", "Several folders are connected").next(format!("Add one of these to the command: {}", names.join(", "))))

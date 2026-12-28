@@ -5,4 +5,4 @@
 	android:canRetrieveWindowContent="false"
 	android:description="@string/watcher"
 	android:notificationTimeout="0"
-	android:settingsActivity="app.notetide.MainActivity" />
+	android:settingsActivity="app.syncette.MainActivity" />

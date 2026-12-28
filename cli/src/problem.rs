@@ -1,7 +1,7 @@
 //! What to say when something goes wrong: what it is, and what to do next.
 
 use clap::error::{ContextKind, ContextValue, ErrorKind};
-use notetide_engine::Error;
+use syncette_engine::Error;
 use serde_json::{Value, json};
 
 use crate::shell;
@@ -29,11 +29,11 @@ impl Problem {
 	/// Explains a command that is not one of ours. Returns nothing if clap explains it better.
 	pub fn from_usage(error: &clap::Error, is_json: bool) -> Option<Self> {
 		if let (ErrorKind::InvalidSubcommand, Some(ContextValue::String(typed))) = (error.kind(), error.get(ContextKind::InvalidSubcommand)) {
-			let next = likely(typed).map_or_else(|| "Run \"notetide --help\" to see the commands".to_owned(), |command| format!("Did you mean \"notetide {command}\"?"));
+			let next = likely(typed).map_or_else(|| "Run \"syncette --help\" to see the commands".to_owned(), |command| format!("Did you mean \"syncette {command}\"?"));
 			return Some(Self::new("unknown_command", format!("There is no command called {typed}")).next(next));
 		}
 		let first = error.to_string().lines().next().unwrap_or_default().trim_start_matches("error: ").trim_end_matches(':').to_owned();
-		is_json.then(|| Self::new("usage", first).next("Run \"notetide --help\" to see how to use it"))
+		is_json.then(|| Self::new("usage", first).next("Run \"syncette --help\" to see how to use it"))
 	}
 
 	/// systemd does not start the program again after a 3.
@@ -72,13 +72,13 @@ impl From<Error> for Problem {
 		let message = error.to_string();
 		let (code, next) = match &error {
 			Error::Offline(_) => ("offline", None),
-			Error::Removed => ("removed", Some("Run \"notetide add-device\" on a computer that is connected, and \"notetide connect <folder> <link>\" here".into())),
-			Error::NeedsKey => ("needs_key", Some("Put it in NOTETIDE_KEY, and run this again".into())),
+			Error::Removed => ("removed", Some("Run \"syncette add-device\" on a computer that is connected, and \"syncette connect <folder> <link>\" here".into())),
+			Error::NeedsKey => ("needs_key", Some("Put it in SYNCETTE_KEY, and run this again".into())),
 			Error::NeedsLink => {
-				("needs_link", Some("Run \"notetide add-device\" on a computer that is connected, and use the link that it shows instead of the address. If you lost every device, use your recovery code".into()))
+				("needs_link", Some("Run \"syncette add-device\" on a computer that is connected, and use the link that it shows instead of the address. If you lost every device, use your recovery code".into()))
 			}
-			Error::NotConnected(folder) => ("not_connected", Some(format!("Run \"notetide connect {} <address or link>\"", shell(folder)))),
-			Error::AlreadyConnected(folder) => ("already_connected", Some(format!("To connect it to something else, run \"notetide disconnect {}\" first", shell(folder)))),
+			Error::NotConnected(folder) => ("not_connected", Some(format!("Run \"syncette connect {} <address or link>\"", shell(folder)))),
+			Error::AlreadyConnected(folder) => ("already_connected", Some(format!("To connect it to something else, run \"syncette disconnect {}\" first", shell(folder)))),
 			Error::Busy(_) => ("busy", None),
 			Error::Refused(_) => ("refused", None),
 			Error::Local(_) => ("failed", None),

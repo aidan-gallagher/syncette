@@ -32,7 +32,7 @@ impl Place {
 		Self { folder: folder.to_owned(), state: folder.join(OWN_FOLDER) }
 	}
 
-	/// For a folder that others can read. The records hold the token and the key, which give access to the notes.
+	/// For a folder that others can read. The records hold the token and the key, which give access to the files.
 	pub fn with_private_state(folder: &Path, state: &Path) -> Self {
 		Self { folder: folder.to_owned(), state: state.to_owned() }
 	}
@@ -46,7 +46,7 @@ pub fn create(place: &Place, server: &str, key: Option<&str>, device: &str) -> R
 
 /// Connects a folder to a vault, with a pairing link from another device, or a recovery link. Creates the folder if needed.
 pub fn pair(place: &Place, link: &str, device: &str) -> Result<()> {
-	let invalid = || Error::Local("This is not a complete pairing link. To get one, run \"notetide add-device\" on a computer that is connected".into());
+	let invalid = || Error::Local("This is not a complete pairing link. To get one, run \"syncette add-device\" on a computer that is connected".into());
 	let server = server::origin(link).map_err(|_| invalid())?;
 	let url = Url::parse(link).map_err(|_| invalid())?;
 	let values: Vec<_> = form_urlencoded::parse(url.fragment().unwrap_or_default().as_bytes()).collect();

@@ -1,4 +1,4 @@
-//! Runs `notetide watch` in the background with systemd, which most Linux systems have.
+//! Runs `syncette watch` in the background with systemd, which most Linux systems have.
 
 use std::env::{current_exe, var_os};
 use std::ffi::OsString;
@@ -9,12 +9,12 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::Duration;
 
-use notetide_engine::{Place, is_syncing};
+use syncette_engine::{Place, is_syncing};
 
 use crate::problem::{Problem, Result};
 use crate::{DO_NOT_RESTART, shell};
 
-const NAME: &str = "notetide@";
+const NAME: &str = "syncette@";
 
 /// Keeps a folder in sync from now on, and after every login. Also puts a newer version of this program to use.
 pub fn start(folder: &Path) -> Result<()> {
@@ -90,7 +90,7 @@ fn folder_of(unit: &str) -> Option<PathBuf> {
 }
 
 fn systemctl(arguments: &[&str], folder: &Path) -> Result<()> {
-	let by_hand = || format!("Without systemd, keep \"notetide watch {}\" running yourself", shell(folder));
+	let by_hand = || format!("Without systemd, keep \"syncette watch {}\" running yourself", shell(folder));
 	let output = Command::new("systemctl").arg("--user").args(arguments).output().map_err(|_| failed("Syncing in the background needs systemd").next(by_hand()))?;
 	if output.status.success() {
 		return Ok(());
@@ -105,17 +105,17 @@ mod tests {
 
 	#[test]
 	fn names_services_as_systemd_does() {
-		// From `systemd-escape --path --template=notetide@.service`.
+		// From `systemd-escape --path --template=syncette@.service`.
 		for (folder, unit) in [
-			("/home/me/notes", "notetide@home-me-notes.service"),
-			("/home/me/my notes-1.2", r"notetide@home-me-my\x20notes\x2d1.2.service"),
-			("/home/me/.é_x", r"notetide@home-me-.\xc3\xa9_x.service"),
-			("/.a", r"notetide@\x2ea.service"),
+			("/home/me/notes", "syncette@home-me-notes.service"),
+			("/home/me/my notes-1.2", r"syncette@home-me-my\x20notes\x2d1.2.service"),
+			("/home/me/.é_x", r"syncette@home-me-.\xc3\xa9_x.service"),
+			("/.a", r"syncette@\x2ea.service"),
 		] {
 			assert_eq!(unit_of(Path::new(folder)), unit);
 			assert_eq!(folder_of(unit).unwrap(), Path::new(folder));
 		}
 		assert_eq!(folder_of("other@home.service"), None);
-		assert_eq!(folder_of("notetide@.service"), None);
+		assert_eq!(folder_of("syncette@.service"), None);
 	}
 }

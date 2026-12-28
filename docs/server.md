@@ -6,15 +6,15 @@ This page is for people who work on the code. It goes with the pages about [the 
 
 ## Why whole files
 
-Some tools give every letter an ID, so that two people can type in one sentence at once. Notetide does not need that: one person uses one device at a time, and changes only move when a file is saved.
+Some tools give every letter an ID, so that two people can type in one sentence at once. Syncette does not need that: one person uses one device at a time, and changes only move when a file is saved.
 
 With whole files:
 
-- Notes and pictures sync in the same way.
+- Text and pictures sync in the same way.
 - Encryption stays simple, because the server never has to change a file.
 - Old versions are easy to keep.
 
-**The cost:** each save sends the whole file instead of only the change. Most notes are a few KB, so this hardly matters.
+**The cost:** each save sends the whole file instead of only the change. Most files are a few KB, so this hardly matters.
 
 ## How a change syncs
 
@@ -41,8 +41,8 @@ To merge, a device compares three texts: its own, the server's, and the version 
 
 | What happened | Result |
 |---|---|
-| Both devices changed different parts of a note | Both changes are kept |
-| Both devices changed the same words | Both versions of the words are kept, and the device keeps a copy of each original note |
+| Both devices changed different parts of a file | Both changes are kept |
+| Both devices changed the same words | Both versions of the words are kept, and the device keeps a copy of each original file |
 | Both devices changed a picture, or another file that cannot merge | One keeps its name, and the other gets "conflict" in its name |
 | Both devices made a different file with the same name | One keeps its name, and the other gets "conflict" in its name |
 | One device edited a file, and the other deleted it | The edit wins |
@@ -63,7 +63,7 @@ A **hash** stands for a file's content. Devices make it with the vault's key, so
 
 A device sends the SHA-256 of the encrypted content with each upload, and the bucket refuses content that does not match it. Whether the content matches its hash, only a device can check.
 
-**Old versions:** you may save a note hundreds of times in an hour. While one device keeps saving a file, the server keeps one version about every 10 minutes. It always keeps the last version from before another device's change, because that is the one you want when something is overwritten.
+**Old versions:** you may save a file hundreds of times in an hour. While one device keeps saving a file, the server keeps one version about every 10 minutes. It always keeps the last version from before another device's change, because that is the one you want when something is overwritten.
 
 ## What the server is asked
 
@@ -89,7 +89,7 @@ Devices send these over HTTP. Each device also keeps a WebSocket open, on which 
 | Contents go straight to the bucket | The Durable Object would have to hold each file in memory. |
 | Cloudflare answers the pings | They find dead connections without waking the vault's code. A device that is quiet for 45 seconds shows as offline. |
 | A removed device's connection closes with code 4001 | The client then knows not to reconnect. |
-| Devices check paths | The server only sees them encrypted. Each device makes sure that no file lands outside the vault or in Notetide's own `.notetide` folder. |
+| Devices check paths | The server only sees them encrypted. Each device makes sure that no file lands outside the vault or in Syncette's own `.syncette` folder. |
 | Devices pick new names | If a path is taken, the server refuses the change. The device then gives its own file a "conflict" name. |
 | Deleted files stay for 30 days | A device that was offline may still need them. |
 

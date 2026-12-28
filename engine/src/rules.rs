@@ -6,9 +6,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
 /// Holds the key, the trash, and files that are still being written. It never syncs.
-pub const OWN_FOLDER: &str = ".notetide";
+pub const OWN_FOLDER: &str = ".syncette";
 /// Says which files do not sync, with the same rules as `.gitignore`.
-pub const IGNORE_FILE: &str = ".notetideignore";
+pub const IGNORE_FILE: &str = ".syncetteignore";
 pub const MAX_FILE_BYTES: u64 = 50_000_000;
 /// Larger texts are not merged. If two devices change one, both versions are kept.
 pub const MAX_TEXT_BYTES: u64 = 5_000_000;
@@ -26,7 +26,7 @@ pub fn is_syncable(path: &str) -> bool {
 	path.encode_utf16().count() <= 1000 && !path.contains(['\\', '\0']) && !is_false_ignore_file && path.split('/').all(|part| !matches!(part, "" | "." | "..") && !is_own(part))
 }
 
-/// Whether a folder with this name is Notetide's own. A folder further down can have one too, if it is connected by itself.
+/// Whether a folder with this name is Syncette's own. A folder further down can have one too, if it is connected by itself.
 pub fn is_own(name: &str) -> bool {
 	name.eq_ignore_ascii_case(OWN_FOLDER)
 }
@@ -45,7 +45,7 @@ fn split_name(path: &str) -> (&str, &str) {
 	}
 }
 
-/// Adds a suffix to a file's name: `a/b.md` becomes `a/b suffix.md`. A second ignore file becomes a note, where it can be seen.
+/// Adds a suffix to a file's name: `a/b.md` becomes `a/b suffix.md`. A second ignore file becomes a visible file.
 fn with_suffix(path: &str, suffix: &str) -> String {
 	let (name, kind) = if path == IGNORE_FILE { (&IGNORE_FILE[1..], ".md") } else { split_name(path) };
 	format!("{name} {suffix}{kind}")
@@ -112,7 +112,7 @@ impl IgnoreRules {
 	}
 }
 
-/// Adds the lines that only `ours` has to `theirs`. Losing a rule could send a private note.
+/// Adds the lines that only `ours` has to `theirs`. Losing a rule could send a private file.
 pub fn join_rules(theirs: &str, ours: &str) -> String {
 	let known: Vec<_> = theirs.lines().collect();
 	let mut joined = theirs.to_owned();
@@ -132,10 +132,10 @@ mod tests {
 
 	#[test]
 	fn accepts_only_paths_inside_the_folder() {
-		for path in ["a.md", "a/b c.png", "noext", IGNORE_FILE, ".hidden", ".git/a", "a/.b", "...", "a/.notetideignore", ".notetide2/a"] {
+		for path in ["a.md", "a/b c.png", "noext", IGNORE_FILE, ".hidden", ".git/a", "a/.b", "...", "a/.syncetteignore", ".syncette2/a"] {
 			assert!(is_syncable(path), "{path}");
 		}
-		for path in ["", "/a", "a//b", "../a", "a/../b", "./a", "a/.", "a\\b", "a/", ".notetide", ".notetide/state.db", ".NoteTide/a", "a/.notetide/state.db", ".NotetideIgnore"] {
+		for path in ["", "/a", "a//b", "../a", "a/../b", "./a", "a/.", "a\\b", "a/", ".syncette", ".syncette/state.db", ".SyncEtte/a", "a/.syncette/state.db", ".SyncetteIgnore"] {
 			assert!(!is_syncable(path), "{path}");
 		}
 	}
@@ -149,7 +149,7 @@ mod tests {
 	#[test]
 	fn keeps_the_type_of_a_copy() {
 		let named = ["a.b/c.txt", "a/b.md", IGNORE_FILE, "a.b/c", "a/.b", ".b.json"].map(|path| with_suffix(path, "2"));
-		assert_eq!(named, ["a.b/c 2.txt", "a/b 2.md", "notetideignore 2.md", "a.b/c 2", "a/.b 2", ".b 2.json"]);
+		assert_eq!(named, ["a.b/c 2.txt", "a/b 2.md", "syncetteignore 2.md", "a.b/c 2", "a/.b 2", ".b 2.json"]);
 		assert_ne!(conflict_path("a.md"), conflict_path("a.md"));
 	}
 

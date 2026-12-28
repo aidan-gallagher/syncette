@@ -1,4 +1,4 @@
-package app.notetide
+package app.syncette
 
 import android.content.Context
 import android.net.Uri
@@ -34,7 +34,7 @@ class Settings(context: Context) {
 		get() = saved.getBoolean("askedToNotify", false)
 		set(value) = saved.edit().putBoolean("askedToNotify", value).apply()
 
-	/** The apps that notes sync for. */
+	/** The apps that files sync for. */
 	var apps: Set<String>
 		get() = saved.getStringSet("apps", null) ?: setOf(OBSIDIAN)
 		set(value) = saved.edit().putStringSet("apps", value).apply()
@@ -56,8 +56,8 @@ fun pathOf(chosen: Uri): String? {
 /** The link in what was pasted or opened. Browsers only pass on links to the app if they do not start with https. */
 fun webLink(pasted: String): String {
 	// The computer shows a whole command, with the link between quote marks.
-	val link = Regex("(https?|notetide)://[^\\s'\"]+").find(pasted)?.value ?: pasted.trim()
-	val rest = link.removePrefix("notetide://")
+	val link = Regex("(https?|syncette)://[^\\s'\"]+").find(pasted)?.value ?: pasted.trim()
+	val rest = link.removePrefix("syncette://")
 	if (rest == link) return rest
 	val isLocal = Regex("^(localhost|127\\.0\\.0\\.1)[:/]").containsMatchIn(rest)
 	return (if (isLocal) "http://" else "https://") + rest

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 
-import { cleanUp, Folder } from "./notetide.ts";
+import { cleanUp, Folder } from "./syncette.ts";
 import { newVault, paths as serverPaths, sleep } from "./vault.ts";
 
 // More runs: RANDOM_RUNS=50 npx vitest run tests/random.test.ts. One of them again: RANDOM_RUNS=1 RANDOM_FROM=<seed>. Its timing differs, so it can end differently.
@@ -39,7 +39,7 @@ async function run(seed: number, all: string[]): Promise<void> {
 	const pick = <T>(list: T[]): T => list[Math.floor(random() * list.length)]!;
 	const vault = await newVault();
 	const folders = [
-		await Folder.paired(vault, { [all[0]!]: `${"0".repeat(20)}\n`, ".notetideignore": "ignored/\n" }),
+		await Folder.paired(vault, { [all[0]!]: `${"0".repeat(20)}\n`, ".syncetteignore": "ignored/\n" }),
 		await Folder.paired(vault),
 		await Folder.paired(vault),
 	];
@@ -102,7 +102,7 @@ async function run(seed: number, all: string[]): Promise<void> {
 	const story = [...steps, ...folders.map((folder, index) => `--- ${index}\n${folder.log}`), ...output].join("\n");
 	const [first, ...others] = folders.map(view);
 	for (const other of others) expect(other, story).toEqual(first);
-	expect((await serverPaths(vault)).filter((path) => path !== ".notetideignore"), story).toEqual(Object.keys(first!).sort());
+	expect((await serverPaths(vault)).filter((path) => path !== ".syncetteignore"), story).toEqual(Object.keys(first!).sort());
 	const everything = folders.flatMap((folder) => [...Object.values(folder.files()), ...folder.trash()]).join("\n");
 	const lost = [...kept].filter((line) => !everything.includes(line));
 	const repeated = Object.entries(first!).filter(([, text]) => new Set(written(text)).size < written(text).length);

@@ -1,4 +1,4 @@
-package app.notetide
+package app.syncette
 
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
@@ -28,7 +28,7 @@ class WatcherService : AccessibilityService() {
 	private var isOpen = false
 	private val close = Runnable {
 		isOpen = false
-		notetide.sync.closed(Trigger.APP)
+		syncette.sync.closed(Trigger.APP)
 	}
 
 	private val unlocking = Unlocking(this) { isUnlocked ->
@@ -39,7 +39,7 @@ class WatcherService : AccessibilityService() {
 	override fun onServiceConnected() {
 		unlocking.start()
 		// Nothing says whether one of the apps is open already.
-		if (notetide.settings.trigger == Trigger.APP) notetide.sync.syncNow()
+		if (syncette.settings.trigger == Trigger.APP) syncette.sync.syncNow()
 	}
 
 	override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -54,14 +54,14 @@ class WatcherService : AccessibilityService() {
 	override fun onUnbind(intent: Intent?): Boolean {
 		unlocking.stop()
 		main.removeCallbacks(close)
-		notetide.sync.closed(Trigger.APP)
+		syncette.sync.closed(Trigger.APP)
 		return false
 	}
 
 	private fun update() {
-		if (front.isOpen(notetide.settings.apps)) {
+		if (front.isOpen(syncette.settings.apps)) {
 			main.removeCallbacks(close)
-			if (!isOpen) notetide.sync.opened(Trigger.APP)
+			if (!isOpen) syncette.sync.opened(Trigger.APP)
 			isOpen = true
 		} else if (isOpen && !main.hasCallbacks(close)) {
 			main.postDelayed(close, SURE_AFTER_MS)

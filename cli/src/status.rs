@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use notetide_engine::{Connection, Device, Error, Place, Report, is_syncing, plain, utc, waiting};
+use syncette_engine::{Connection, Device, Error, Place, Report, is_syncing, plain, utc, waiting};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -23,7 +23,7 @@ pub struct Notes {
 
 impl Notes {
 	fn path(folder: &Path) -> PathBuf {
-		folder.join(".notetide/status.json")
+		folder.join(".syncette/status.json")
 	}
 
 	pub fn read(folder: &Path) -> Self {
@@ -32,7 +32,7 @@ impl Notes {
 
 	/// Syncing matters more than this, so it goes on if this fails.
 	fn write(&self, folder: &Path) {
-		let (path, unfinished) = (Self::path(folder), folder.join(".notetide/status.new"));
+		let (path, unfinished) = (Self::path(folder), folder.join(".syncette/status.new"));
 		let _ = serde_json::to_vec(self).map(|bytes| fs::write(&unfinished, bytes).and_then(|()| fs::rename(&unfinished, &path)));
 	}
 
@@ -65,7 +65,7 @@ fn now() -> u64 {
 	SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
 }
 
-/// One folder, as `notetide status` shows it.
+/// One folder, as `syncette status` shows it.
 pub struct Look {
 	folder: PathBuf,
 	/// For programs, so these stay the same between versions.
@@ -136,10 +136,10 @@ impl Look {
 			"syncing" => format!("syncing{since}"),
 			"problems" => "in sync, except for the files below".into(),
 			"offline" => format!("cannot reach the server{since}"),
-			"stopped" => format!("not syncing in the background{since}\n  To start it, run: notetide connect {folder}"),
-			"removed" => "this computer was removed\n  To connect it again, get a link with \"notetide add-device\" on another computer".into(),
-			"missing" => format!("the folder is gone\n  To stop looking for it, run: notetide disconnect {folder}"),
-			_ => format!("not connected\n  To connect it, run: notetide connect {folder} <address or link>"),
+			"stopped" => format!("not syncing in the background{since}\n  To start it, run: syncette connect {folder}"),
+			"removed" => "this computer was removed\n  To connect it again, get a link with \"syncette add-device\" on another computer".into(),
+			"missing" => format!("the folder is gone\n  To stop looking for it, run: syncette disconnect {folder}"),
+			_ => format!("not connected\n  To connect it, run: syncette connect {folder} <address or link>"),
 		};
 		let mut text = format!("{}: {state}\n", short(&self.folder));
 		for (path, message) in &self.notes.problems {

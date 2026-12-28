@@ -311,7 +311,7 @@ fn agent() -> Agent {
 		.timeout_per_write(Some(STEP_TIMEOUT))
 		.max_idle_connections(TRANSFERS_AT_ONCE)
 		.max_idle_connections_per_host(TRANSFERS_AT_ONCE)
-		.user_agent("notetide")
+		.user_agent("syncette")
 		.build()
 		.new_agent()
 }
@@ -337,9 +337,9 @@ fn read_json<T: DeserializeOwned>(mut response: http::Response<Body>, limit: u64
 		return Err(refused(plain(&error)));
 	}
 	if status == 404 {
-		return Err(Error::Offline("It has no Notetide server of this version. If it is yours, update it with \"npm run deploy\"".into()));
+		return Err(Error::Offline("It has no Syncette server of this version. If it is yours, update it with \"npm run deploy\"".into()));
 	}
-	serde_json::from_str(&text).map_err(|_| Error::Offline(format!("It answered {status}, but not in the way a Notetide server does")))
+	serde_json::from_str(&text).map_err(|_| Error::Offline(format!("It answered {status}, but not in the way a Syncette server does")))
 }
 
 fn offline(error: ureq::Error) -> Error {

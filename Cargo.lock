@@ -882,48 +882,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "notetide"
-version = "0.9.0"
-dependencies = [
- "clap",
- "notetide-engine",
- "qrcode",
- "rpassword",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "notetide-android"
-version = "0.9.0"
-dependencies = [
- "jni",
- "notetide-engine",
- "rustls-platform-verifier",
-]
-
-[[package]]
-name = "notetide-engine"
-version = "0.9.0"
-dependencies = [
- "aws-lc-rs",
- "base64",
- "ignore",
- "notify",
- "rusqlite",
- "rustls",
- "rustls-platform-verifier",
- "serde",
- "serde_json",
- "similar",
- "tempfile",
- "tungstenite",
- "ureq",
- "url",
- "uuid",
-]
-
-[[package]]
 name = "notify"
 version = "9.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1459,6 +1417,48 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "syncette"
+version = "0.9.0"
+dependencies = [
+ "clap",
+ "qrcode",
+ "rpassword",
+ "serde",
+ "serde_json",
+ "syncette-engine",
+]
+
+[[package]]
+name = "syncette-android"
+version = "0.9.0"
+dependencies = [
+ "jni",
+ "rustls-platform-verifier",
+ "syncette-engine",
+]
+
+[[package]]
+name = "syncette-engine"
+version = "0.9.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "ignore",
+ "notify",
+ "rusqlite",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "tungstenite",
+ "ureq",
+ "url",
+ "uuid",
 ]
 
 [[package]]

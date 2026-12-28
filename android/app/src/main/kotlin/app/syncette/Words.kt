@@ -1,4 +1,4 @@
-package app.notetide
+package app.syncette
 
 /** One line that says how things are. */
 fun headline(status: Status, now: Long): String = when {

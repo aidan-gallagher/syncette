@@ -5,7 +5,7 @@ import type { AddressInfo, Socket } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, inject, it } from "vitest";
 
-import { cleanUp, Folder, notetide } from "./notetide.ts";
+import { cleanUp, Folder, syncette } from "./syncette.ts";
 import { ask, link, newVault, paths, save, sleep, until } from "./vault.ts";
 
 afterAll(cleanUp);
@@ -35,7 +35,7 @@ describe.concurrent("syncing once", () => {
 
 	it("merges from its last edit even if it never heard that the server got it", async () => {
 		const [a, b] = await shared(2, { "a.md": "one\n" });
-		const state = () => new DatabaseSync(a!.full(".notetide/state.db"));
+		const state = () => new DatabaseSync(a!.full(".syncette/state.db"));
 		let database = state();
 		const { version, hash } = database.prepare("SELECT version, hash FROM files").get() as { version: number; hash: string };
 		database.close();
@@ -133,27 +133,27 @@ describe.concurrent("syncing once", () => {
 
 	it("never sends what the ignore file covers, also from a folder that only just joined", async () => {
 		const vault = await newVault();
-		const a = await Folder.paired(vault, { ".notetideignore": "Secret*\n", "secret.md": "a", "note.md": "shared" });
-		const b = await Folder.paired(vault, { ".notetideignore": "private/\n", "secret plan.md": "b", "private/x.md": "b" });
+		const a = await Folder.paired(vault, { ".syncetteignore": "Secret*\n", "secret.md": "a", "note.md": "shared" });
+		const b = await Folder.paired(vault, { ".syncetteignore": "private/\n", "secret plan.md": "b", "private/x.md": "b" });
 		await a.sync();
-		expect(await paths(vault)).toEqual([".notetideignore", "note.md"]);
-		for (const folder of [a, b]) expect(folder.read(".notetideignore")).toBe("Secret*\nprivate/\n");
+		expect(await paths(vault)).toEqual([".syncetteignore", "note.md"]);
+		for (const folder of [a, b]) expect(folder.read(".syncetteignore")).toBe("Secret*\nprivate/\n");
 		expect(Object.keys(b.files())).toEqual(["note.md", "private/x.md", "secret plan.md"]);
 
 		// A file that moves to where it is ignored stays only here.
 		a.move("note.md", "private/note.md");
 		await syncAll(a, b);
-		expect(await paths(vault)).toEqual([".notetideignore"]);
+		expect(await paths(vault)).toEqual([".syncetteignore"]);
 		expect([a.has("private/note.md"), b.has("note.md")]).toEqual([true, false]);
 	});
 
 	it("syncs hidden files like any others, except its own and those that the ignore file covers", async () => {
 		const files = { ".env": "a", ".git/config": "b", ".obsidian/app.json": "{}", "sub/.x/.y": "c" };
 		const vault = await newVault();
-		const a = await Folder.paired(vault, { ...files, ".notetideignore": ".cache/\n", ".cache/x": "x", "sub/.notetide/state.db": "a key" });
+		const a = await Folder.paired(vault, { ...files, ".syncetteignore": ".cache/\n", ".cache/x": "x", "sub/.syncette/state.db": "a key" });
 		const b = await Folder.paired(vault);
 		expect(b.files()).toEqual(files);
-		expect(await paths(vault)).toEqual([...Object.keys(files), ".notetideignore"].sort());
+		expect(await paths(vault)).toEqual([...Object.keys(files), ".syncetteignore"].sort());
 
 		b.write(".env", "changed");
 		b.move(".obsidian/app.json", ".obsidian/other.json");
@@ -161,17 +161,17 @@ describe.concurrent("syncing once", () => {
 		await syncAll(b, a);
 		const { ".cache/x": _, ...rest } = a.files();
 		expect(rest).toEqual({ ".env": "changed", ".obsidian/other.json": "{}", "sub/.x/.y": "c" });
-		expect(a.has("sub/.notetide/state.db")).toBe(true);
+		expect(a.has("sub/.syncette/state.db")).toBe(true);
 	});
 
 	it("refuses a path in its own folder, however it is written", async () => {
 		const vault = await newVault();
 		const folder = await Folder.paired(vault);
-		for (const path of [".notetide/bad", ".NOTETIDE/bad", "a/.notetide/bad", ".NotetideIgnore", "a/../bad"]) await save(vault, path, "bad");
+		for (const path of [".syncette/bad", ".SYNCETTE/bad", "a/.syncette/bad", ".SyncetteIgnore", "a/../bad"]) await save(vault, path, "bad");
 		await save(vault, ".good", "good");
 		await folder.sync();
 		expect(folder.files()).toEqual({ ".good": "good" });
-		for (const path of [".notetide/bad", ".NOTETIDE", "a", ".NotetideIgnore", "bad"]) expect(folder.has(path)).toBe(false);
+		for (const path of [".syncette/bad", ".SYNCETTE", "a", ".SyncetteIgnore", "bad"]) expect(folder.has(path)).toBe(false);
 	});
 
 	it("leaves links and files that are too large alone", async () => {
@@ -180,7 +180,7 @@ describe.concurrent("syncing once", () => {
 		folder.write("a.md", "a");
 		folder.write("large.bin", Buffer.alloc(50_000_001));
 		symlinkSync("/etc/hostname", folder.full("link.md"));
-		const { stdout } = await notetide("connect", folder.path, await link(vault), "--no-background");
+		const { stdout } = await syncette("connect", folder.path, await link(vault), "--no-background");
 		expect(stdout).toContain("Cannot sync large.bin: it is larger than 50 MB");
 		expect(stdout).toContain("Cannot sync link.md: links do not sync");
 		expect(await paths(vault)).toEqual(["a.md"]);
@@ -242,8 +242,8 @@ describe.concurrent("watching", () => {
 		await until(() => a!.has(".hidden/x.json"));
 		b!.write(".hidden/x.json", "y");
 		await until(() => a!.read(".hidden/x.json") === "y");
-		a!.write(".notetideignore", "ignored.md\n");
-		await until(() => b!.has(".notetideignore"));
+		a!.write(".syncetteignore", "ignored.md\n");
+		await until(() => b!.has(".syncetteignore"));
 		b!.write("ignored.md", "x");
 		b!.write("last.md", "x");
 		await until(() => a!.has("last.md"));
@@ -275,7 +275,7 @@ describe.concurrent("watching", () => {
 		const folder = await Folder.paired(vault, {}, "Laptop");
 		folder.watch();
 		await until(() => folder.log.includes("Connected"));
-		await expect(folder.sync()).rejects.toThrow(/Another notetide/);
+		await expect(folder.sync()).rejects.toThrow(/Another syncette/);
 		await ask(vault, "removeDevice", (await ask(vault, "devices")).find(({ name }) => name === "Laptop")!.id);
 		await until(() => folder.exitCode === 3);
 	});
@@ -296,7 +296,7 @@ describe.concurrent("watching", () => {
 		const vault = await newVault();
 		const folder = new Folder();
 		const address = `http://127.0.0.1:${(router.address() as AddressInfo).port}`;
-		await notetide("connect", folder.path, (await link(vault)).replace(vault.server, address), "--no-background");
+		await syncette("connect", folder.path, (await link(vault)).replace(vault.server, address), "--no-background");
 		folder.watch();
 		await until(() => folder.log.includes("Connected"));
 		await sleep(1000);

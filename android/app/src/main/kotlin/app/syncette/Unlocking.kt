@@ -1,4 +1,4 @@
-package app.notetide
+package app.syncette
 
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver

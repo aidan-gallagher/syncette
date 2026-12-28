@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-	namespace = "app.notetide"
+	namespace = "app.syncette"
 	compileSdk {
 		version = release(37) { minorApiLevel = 2 }
 	}
 	ndkVersion = "30.0.16248370"
 	defaultConfig {
-		applicationId = "app.notetide"
+		applicationId = "app.syncette"
 		minSdk = 30
 		targetSdk = 37
 		versionCode = 5
@@ -50,10 +50,10 @@ abstract class BuildEngine @Inject constructor(private val runner: ExecOperation
 			environment("CXX_$name", "$clang++")
 			environment("AR_$name", tools.file("llvm-ar").get().asFile.path)
 			environment("CARGO_TARGET_${name.uppercase()}_LINKER", clang)
-			commandLine(listOf("cargo", "build", "--quiet", "--package", "notetide-android", "--target", target) + if (release.get()) listOf("--release") else listOf())
+			commandLine(listOf("cargo", "build", "--quiet", "--package", "syncette-android", "--target", target) + if (release.get()) listOf("--release") else listOf())
 		}
-		val library = workspace.file("target/$target/${if (release.get()) "release" else "debug"}/libnotetide.so").get().asFile
-		library.copyTo(output.file("$abi/libnotetide.so").get().asFile, overwrite = true)
+		val library = workspace.file("target/$target/${if (release.get()) "release" else "debug"}/libsyncette.so").get().asFile
+		library.copyTo(output.file("$abi/libsyncette.so").get().asFile, overwrite = true)
 	}
 }
 

@@ -9,15 +9,15 @@ import { promisify } from "node:util";
 import { link } from "./vault.ts";
 import type { Connection } from "./vault.ts";
 
-const PROGRAM = "target/debug/notetide";
+const PROGRAM = "target/debug/syncette";
 execFileSync("cargo", ["build", "--quiet"], { stdio: "inherit" });
 
 /** Has a stand-in for `systemctl` first, and its own settings, so that tests leave this computer's own services alone. */
 const env = (config: string) => ({ ...process.env, PATH: `${resolve("tests/bin")}:${process.env.PATH}`, XDG_CONFIG_HOME: config });
-const noServices = mkdtempSync(join(tmpdir(), "notetide-config-"));
+const noServices = mkdtempSync(join(tmpdir(), "syncette-config-"));
 
 const run = promisify(execFile);
-export const notetide = (...args: string[]) => run(PROGRAM, args, { env: env(noServices) });
+export const syncette = (...args: string[]) => run(PROGRAM, args, { env: env(noServices) });
 
 /** Runs the program with `--json`, and returns what it printed and the code that it ended with. */
 export async function json(args: string[], { config = noServices, cwd = tmpdir() } = {}) {
@@ -41,7 +41,7 @@ export function cleanUp(): void {
 
 /** A folder that syncs with the real program. */
 export class Folder {
-	readonly path = mkdtempSync(join(tmpdir(), "notetide-"));
+	readonly path = mkdtempSync(join(tmpdir(), "syncette-"));
 	/** What `watch` printed. */
 	log = "";
 	private process: ChildProcess | undefined;
@@ -53,7 +53,7 @@ export class Folder {
 	static async paired(vault: Connection, files: Record<string, string | Buffer> = {}, name = "Folder"): Promise<Folder> {
 		const folder = new Folder();
 		for (const [path, content] of Object.entries(files)) folder.write(path, content);
-		await notetide("connect", folder.path, await link(vault), "--name", name, "--no-background");
+		await syncette("connect", folder.path, await link(vault), "--name", name, "--no-background");
 		return folder;
 	}
 
@@ -77,16 +77,16 @@ export class Folder {
 	files(folder = ""): Record<string, string> {
 		const paths = (folder: string): string[] =>
 			readdirSync(this.full(folder), { withFileTypes: true })
-				.filter(({ name }) => !name.startsWith(".notetide"))
+				.filter(({ name }) => !name.startsWith(".syncette"))
 				.flatMap((entry) => (entry.isDirectory() ? paths(join(folder, entry.name)) : [join(folder, entry.name)]));
 		return Object.fromEntries(paths(folder).sort().map((path) => [path, this.read(path)]));
 	}
 
-	trash = () => (this.has(".notetide/trash") ? Object.values(this.files(".notetide/trash")) : []);
+	trash = () => (this.has(".syncette/trash") ? Object.values(this.files(".syncette/trash")) : []);
 
 	/** What the program stored to reach the vault, with the key. */
 	access(): Connection {
-		const database = new DatabaseSync(this.full(".notetide/state.db"));
+		const database = new DatabaseSync(this.full(".syncette/state.db"));
 		const row = database.prepare("SELECT server, vault, token, key FROM access").get() as (Omit<Connection, "key"> & { key: Uint8Array }) | undefined;
 		database.close();
 		if (!row) throw new Error("This folder is not connected");
@@ -94,7 +94,7 @@ export class Folder {
 	}
 
 	/** Returns what the program printed. */
-	sync = async () => (await notetide("sync", this.path)).stdout;
+	sync = async () => (await syncette("sync", this.path)).stdout;
 
 	watch(): void {
 		const child = spawn(PROGRAM, ["watch", this.path]);

@@ -1,9 +1,9 @@
-package app.notetide
+package app.syncette
 
 import android.app.Application
 import android.content.Context
 
-class NotetideApp : Application() {
+class SyncetteApp : Application() {
 	lateinit var settings: Settings
 	lateinit var sync: Sync
 
@@ -16,4 +16,4 @@ class NotetideApp : Application() {
 	}
 }
 
-val Context.notetide: NotetideApp get() = applicationContext as NotetideApp
+val Context.syncette: SyncetteApp get() = applicationContext as SyncetteApp

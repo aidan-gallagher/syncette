@@ -62,7 +62,7 @@ describe("pairing", () => {
 
 describe("the locked key of a pairing link", () => {
 	it("leaves the server's database when the link is used, or runs out", { timeout: 30_000 }, async () => {
-		const folder = mkdtempSync(joinPath(tmpdir(), "notetide-server-"));
+		const folder = mkdtempSync(joinPath(tmpdir(), "syncette-server-"));
 		const server = await startServer(SERVER_KEY, [withSetting("INVITE_MS", "3000", "auth")], folder);
 		/** How many locked keys are in all of the server's databases, or undefined if none has a table for them. */
 		const count = () => {

@@ -1,4 +1,4 @@
-package app.notetide
+package app.syncette
 
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -14,14 +14,14 @@ class SyncTile : TileService() {
 
 	override fun onStartListening() {
 		scope?.cancel()
-		scope = CoroutineScope(Dispatchers.Main + Job()).apply { launch { notetide.sync.status.collect(::show) } }
+		scope = CoroutineScope(Dispatchers.Main + Job()).apply { launch { syncette.sync.status.collect(::show) } }
 	}
 
 	override fun onStopListening() {
 		scope?.cancel()
 	}
 
-	override fun onClick() = notetide.sync.syncNow()
+	override fun onClick() = syncette.sync.syncNow()
 
 	private fun show(status: Status) {
 		val tile = qsTile ?: return

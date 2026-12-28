@@ -1,4 +1,4 @@
-package app.notetide
+package app.syncette
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -42,14 +42,14 @@ class UnlockedService : Service() {
 
 	override fun onBind(intent: Intent?) = null
 
-	private fun changed(isUnlocked: Boolean) = notetide.sync.run { if (isUnlocked) opened(Trigger.UNLOCK) else closed(Trigger.UNLOCK) }
+	private fun changed(isUnlocked: Boolean) = syncette.sync.run { if (isUnlocked) opened(Trigger.UNLOCK) else closed(Trigger.UNLOCK) }
 
 	/** Android asks for one from an app that keeps running. The user can hide it. */
 	private fun notification(): Notification {
 		getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "Syncing in the background", NotificationManager.IMPORTANCE_LOW))
 		return Notification.Builder(this, CHANNEL)
 			.setSmallIcon(R.drawable.sync)
-			.setContentTitle("Notes sync while the phone is unlocked")
+			.setContentTitle("Files sync while the phone is unlocked")
 			.setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
 			.setOngoing(true)
 			.build()
@@ -59,7 +59,7 @@ class UnlockedService : Service() {
 		/** Starts or stops it, to match what the user chose. */
 		fun update(context: Context) {
 			val service = Intent(context, UnlockedService::class.java)
-			val settings = context.notetide.settings
+			val settings = context.syncette.settings
 			if (settings.folder == null || settings.trigger != Trigger.UNLOCK) {
 				context.stopService(service)
 				return

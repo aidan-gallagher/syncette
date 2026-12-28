@@ -3,11 +3,11 @@ import Demo from "../components/Demo.astro";
 import Page from "../layouts/Page.astro";
 ---
 
-<Page title="Notetide: the same notes on your laptop and phone" description="Notetide keeps a folder of notes in sync between your laptop and phone, through a server you own.">
+<Page title="Syncette: the same files on your laptop and phone" description="Syncette keeps a folder in sync between your laptop and phone, through a server you own.">
 	<div class="hero inside">
-		<h1>The same notes on your laptop and phone</h1>
+		<h1>The same files on your laptop and phone</h1>
 		<div>
-			<p>Notetide keeps a folder in sync through a server you own. Keep using Obsidian, or any other editor.</p>
+			<p>Syncette keeps a folder in sync through a server you own. Keep using Obsidian, or any other editor.</p>
 			<a class="button" href="/setup/">Set it up</a>
 		</div>
 	</div>
@@ -18,12 +18,12 @@ import Page from "../layouts/Page.astro";
 		<h2>What to expect</h2>
 		<dl>
 			<div>
-				<dt>Your notes stay ordinary files</dt>
-				<dd>They’re in a normal folder on each device. If you stop using Notetide, they’re still there.</dd>
+				<dt>Your files stay ordinary</dt>
+				<dd>They’re in a normal folder on each device. If you stop using Syncette, they’re still there.</dd>
 			</div>
 			<div>
 				<dt>You can write offline</dt>
-				<dd>If you change a note on two devices, Notetide merges both edits when you’re back online. If they touched the same words, it also keeps a copy of each version.</dd>
+				<dd>If you change a file on two devices, Syncette merges both edits when you’re back online. If they touched the same words, it also keeps a copy of each version.</dd>
 			</div>
 			<div>
 				<dt>Your phone syncs while it’s unlocked</dt>
@@ -31,16 +31,16 @@ import Page from "../layouts/Page.astro";
 			</div>
 			<div>
 				<dt>The server is yours</dt>
-				<dd>It runs in your own Cloudflare account, and Notetide sends your notes nowhere else. Your devices encrypt them and their names first, so the server can’t read them.</dd>
+				<dd>It runs in your own Cloudflare account, and Syncette sends your files nowhere else. Your devices encrypt them and their names first, so the server can’t read them.</dd>
 			</div>
 		</dl>
 	</section>
 
 	<section class="inside limits">
 		<h2>What’s missing</h2>
-		<p>Notetide is an early version. Try it on a test folder first, and keep a backup.</p>
+		<p>Syncette is an early version. Try it on a test folder first, and keep a backup.</p>
 		<ul>
-			<li><strong>A review of the encryption.</strong> Your devices encrypt notes before they leave, but no cryptographer has checked the design.</li>
+			<li><strong>A review of the encryption.</strong> Your devices encrypt files before they leave, but no cryptographer has checked the design.</li>
 			<li><strong>Mac, Windows and iPhone.</strong> It works on Linux and Android for now.</li>
 			<li><strong>Files larger than 50 MB.</strong> Everything smaller syncs, including hidden files such as Obsidian’s settings and plugins.</li>
 		</ul>

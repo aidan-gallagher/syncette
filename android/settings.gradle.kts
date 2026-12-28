@@ -17,5 +17,5 @@ dependencyResolutionManagement {
 		}
 	}
 }
-rootProject.name = "notetide"
+rootProject.name = "syncette"
 include(":app")

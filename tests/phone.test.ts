@@ -3,15 +3,15 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 
-import { cleanUp, Folder } from "./notetide.ts";
+import { cleanUp, Folder } from "./syncette.ts";
 import { link, newVault, paths, save } from "./vault.ts";
 import type { Connection } from "./vault.ts";
 
 // The shared storage of phones has its own rules for names. This runs the command on a connected phone or emulator:
 // PHONE=1 npx vitest run phone. CONTRIBUTING.md explains how to build it.
 const ADB = `${process.env.ANDROID_HOME}/platform-tools/adb`;
-const PROGRAM = "/data/local/tmp/notetide";
-const ROOT = "/sdcard/Download/notetide-tests";
+const PROGRAM = "/data/local/tmp/syncette";
+const ROOT = "/sdcard/Download/syncette-tests";
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 const shell = (...words: string[]) => execFileSync(ADB, ["shell", words.map(quote).join(" ")], { encoding: "utf8" });
 
@@ -25,13 +25,13 @@ class Phone {
 	/** Syncs. Fails if a file could not sync. */
 	sync = () => shell(PROGRAM, "sync", this.path);
 	run = (command: string) => execFileSync(ADB, ["shell", `cd ${this.path} && ${command}`], { encoding: "utf8" });
-	files = () => this.run("find . -type f -not -path './.notetide*'").trim().split("\n").filter(Boolean).map((path) => path.slice(2)).sort();
+	files = () => this.run("find . -type f -not -path './.syncette*'").trim().split("\n").filter(Boolean).map((path) => path.slice(2)).sort();
 }
 
 describe.runIf(process.env.PHONE)("on a phone's shared storage", () => {
 	beforeAll(() => {
 		const abi = shell("getprop", "ro.product.cpu.abi").trim() === "arm64-v8a" ? "aarch64" : "x86_64";
-		const built = `target/${abi}-linux-android/debug/notetide`;
+		const built = `target/${abi}-linux-android/debug/syncette`;
 		if (!existsSync(built)) throw new Error(`Build ${built} first`);
 		execFileSync(ADB, ["push", built, PROGRAM]);
 		const { port } = new URL(inject("server"));
@@ -62,11 +62,11 @@ describe.runIf(process.env.PHONE)("on a phone's shared storage", () => {
 	it("syncs hidden files, but never into the program's own", async () => {
 		const vault = await newVault();
 		const laptop = await Folder.paired(vault, { ".env": "a", ".obsidian/app.json": "{}", ".git/config": "b" });
-		for (const path of [".NoteTide/bad", ".NOTETIDEIGNORE"]) await save(vault, path, "*");
+		for (const path of [".SyncEtte/bad", ".SYNCETTEIGNORE"]) await save(vault, path, "*");
 		const phone = new Phone();
 		await phone.pair(vault);
 		expect(phone.files()).toEqual([".env", ".git/config", ".obsidian/app.json"]);
-		expect(phone.run("ls .notetide .notetideignore 2>&1 || true")).not.toMatch(/bad|^.notetideignore$/m);
+		expect(phone.run("ls .syncette .syncetteignore 2>&1 || true")).not.toMatch(/bad|^.syncetteignore$/m);
 		phone.run("echo new > .obsidian/app.json; mkdir .x; echo y > .x/.y; rm .env");
 		phone.sync();
 		await laptop.sync();

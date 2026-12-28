@@ -1,4 +1,4 @@
-package app.notetide
+package app.syncette
 
 /** Works out whether one of the chosen apps is in use, from what Android says about windows and the screen. */
 class Front {
@@ -22,7 +22,7 @@ class Front {
 	}
 }
 
-/** What makes notes sync by themselves. The user chooses one. */
+/** What makes files sync by themselves. The user chooses one. */
 enum class Trigger {
 	/** One of the chosen apps is open. [WatcherService] notices that. */
 	APP,

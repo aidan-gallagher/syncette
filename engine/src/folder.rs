@@ -74,7 +74,7 @@ impl Folder {
 	pub fn open(root: &Path) -> Result<Self> {
 		let own = root.join(OWN_FOLDER);
 		fs::create_dir_all(&own).map_err(|error| Error::at(&own, &error))?;
-		// Others on this computer must not read the key, or copies of private notes. A phone's shared storage has no permissions.
+		// Others on this computer must not read the key, or copies of private files. A phone's shared storage has no permissions.
 		let _ = fs::set_permissions(&own, fs::Permissions::from_mode(0o700));
 		let trial = own.join("a?b");
 		let is_strict = File::create(&trial).is_err();
@@ -124,7 +124,7 @@ impl Folder {
 		match fs::read(&path) {
 			Ok(bytes) => Ok(IgnoreRules::new(&String::from_utf8_lossy(&bytes))),
 			Err(error) if error.kind() == ErrorKind::NotFound => Ok(IgnoreRules::new("")),
-			// Going on without the rules could send a private note.
+			// Going on without the rules could send a private file.
 			Err(error) => Err(Error::at(&path, &error)),
 		}
 	}
@@ -349,7 +349,7 @@ mod tests {
 	#[test]
 	fn finds_what_syncs() {
 		let (root, folder) = folder();
-		for path in ["a.md", "b/c.md", ".hidden", ".git/x", "b/.x", "b/.notetide/state.db", "private/n.md", IGNORE_FILE] {
+		for path in ["a.md", "b/c.md", ".hidden", ".git/x", "b/.x", "b/.syncette/state.db", "private/n.md", IGNORE_FILE] {
 			fs::create_dir_all(root.path().join(path).parent().unwrap()).unwrap();
 			fs::write(root.path().join(path), path).unwrap();
 		}

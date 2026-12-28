@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { cleanUp, Folder, json, notetide } from "./notetide.ts";
+import { cleanUp, Folder, json, syncette } from "./syncette.ts";
 import { SERVER_KEY, startServer } from "./server.ts";
 import { ask, link, newVault, until } from "./vault.ts";
 
@@ -12,7 +12,7 @@ afterAll(cleanUp);
 
 /** A computer with background services of its own. */
 class Computer {
-	readonly config = mkdtempSync(join(tmpdir(), "notetide-config-"));
+	readonly config = mkdtempSync(join(tmpdir(), "syncette-config-"));
 	run = (...args: string[]) => json(args, { config: this.config });
 	status = async () => (await this.run("status")).folders as Record<string, any>[];
 
@@ -45,12 +45,12 @@ describe("from the first computer to the last", () => {
 		const [a, b] = [new Folder(), new Folder()];
 		a.write("a.md", "a");
 		expect(await one.run("connect", a.path, server.origin, "--name", "One")).toMatchObject({ code: 0, state: "synced", alreadyConnected: false, background: true, problems: [] });
-		expect(statSync(a.full(".notetide/state.db")).mode & 0o777).toBe(0o600);
+		expect(statSync(a.full(".syncette/state.db")).mode & 0o777).toBe(0o600);
 
 		// What worked on the first computer does not on the second, so it has to say what does.
-		expect(await two.run("connect", b.path, server.origin)).toMatchObject({ code: 1, error: "needs_link", next: expect.stringContaining("notetide add-device") });
+		expect(await two.run("connect", b.path, server.origin)).toMatchObject({ code: 1, error: "needs_link", next: expect.stringContaining("syncette add-device") });
 		const { link, command } = await one.run("add-device");
-		expect(command).toBe(`notetide connect ~/notes '${link}'`);
+		expect(command).toBe(`syncette connect ~/my-folder '${link}'`);
 		// In the other order, as people also type it.
 		expect(await two.run("connect", link, b.path, "--name", "Two")).toMatchObject({ code: 0, alreadyConnected: false });
 		expect(b.files()).toEqual({ "a.md": "a" });
@@ -80,7 +80,7 @@ describe("from the first computer to the last", () => {
 		expect(await two.run("disconnect", b.path)).toMatchObject({ code: 0, state: "not_connected" });
 		expect(await two.status()).toEqual([]);
 		expect(b.files()).toEqual({ "a.md": "a", "b.md": "b" });
-		expect(existsSync(b.full(".notetide"))).toBe(false);
+		expect(existsSync(b.full(".syncette"))).toBe(false);
 
 		expect(await one.run("disconnect", a.path)).toMatchObject({ code: 0 });
 		expect(await one.status()).toEqual([]);
@@ -114,19 +114,19 @@ describe.concurrent("the command", () => {
 	it("starts a vault on a server with a key", async () => {
 		const folder = new Folder();
 		const { server } = await newVault();
-		process.env.NOTETIDE_KEY = SERVER_KEY;
+		process.env.SYNCETTE_KEY = SERVER_KEY;
 		const answer = json(["connect", folder.path, server, "--no-background"]);
-		delete process.env.NOTETIDE_KEY;
+		delete process.env.SYNCETTE_KEY;
 		expect(await answer).toMatchObject({ code: 0, state: "synced", background: false });
 	});
 
 	it("explains what is wrong", async () => {
 		const folder = new Folder();
-		expect(await json(["sync", folder.path])).toMatchObject({ code: 1, error: "not_connected", next: expect.stringContaining(`notetide connect ${folder.path}`) });
+		expect(await json(["sync", folder.path])).toMatchObject({ code: 1, error: "not_connected", next: expect.stringContaining(`syncette connect ${folder.path}`) });
 		expect(await json(["connect", folder.path])).toMatchObject({ code: 1, error: "not_connected" });
 		expect(await json(["connect", folder.path, "https://example.com/pair"])).toMatchObject({ error: "failed", message: expect.stringMatching(/not a complete pairing link/) });
 		expect(await json(["connect", folder.path, "http://example.com"])).toMatchObject({ error: "failed", message: expect.stringMatching(/https/) });
-		expect(await json(["connect", folder.path, (await newVault()).server])).toMatchObject({ error: "needs_key", next: expect.stringContaining("NOTETIDE_KEY") });
+		expect(await json(["connect", folder.path, (await newVault()).server])).toMatchObject({ error: "needs_key", next: expect.stringContaining("SYNCETTE_KEY") });
 		const vault = await newVault();
 		const connected = await Folder.paired(vault);
 		expect(await json(["connect", connected.path, await link(await newVault())])).toMatchObject({ error: "already_connected" });
@@ -135,15 +135,15 @@ describe.concurrent("the command", () => {
 	});
 
 	it("points from other words to the right command", async () => {
-		expect(await json(["pair"])).toMatchObject({ code: 2, error: "unknown_command", next: 'Did you mean "notetide connect <folder> <address or link>"?' });
-		expect(await json(["invite"])).toMatchObject({ next: 'Did you mean "notetide add-device"?' });
-		expect(await json(["dance"])).toMatchObject({ code: 2, next: expect.stringContaining("notetide --help") });
+		expect(await json(["pair"])).toMatchObject({ code: 2, error: "unknown_command", next: 'Did you mean "syncette connect <folder> <address or link>"?' });
+		expect(await json(["invite"])).toMatchObject({ next: 'Did you mean "syncette add-device"?' });
+		expect(await json(["dance"])).toMatchObject({ code: 2, next: expect.stringContaining("syncette --help") });
 		expect(await json(["connect"])).toMatchObject({ code: 2, error: "usage" });
-		await expect(notetide("invite")).rejects.toMatchObject({ code: 2, stderr: 'There is no command called invite\nDid you mean "notetide add-device"?\n' });
+		await expect(syncette("invite")).rejects.toMatchObject({ code: 2, stderr: 'There is no command called invite\nDid you mean "syncette add-device"?\n' });
 	});
 
 	it("prints the help by itself", async () => {
-		expect((await notetide()).stdout.trim()).toBe((await notetide("--help")).stdout.trim());
+		expect((await syncette()).stdout.trim()).toBe((await syncette("--help")).stdout.trim());
 	});
 
 	it("needs no folder in a folder that is connected, or below it", async () => {
@@ -198,8 +198,8 @@ describe.concurrent("the command", () => {
 		const folder = new Folder();
 		const address = await link(await newVault());
 		const { stdout } = await new Promise<{ stdout: string }>((resolve) =>
-			execFile("target/debug/notetide", ["connect", folder.path, address, "--json"], { env: { HOME: tmpdir(), PATH: "" } }, (_, stdout) => resolve({ stdout })),
+			execFile("target/debug/syncette", ["connect", folder.path, address, "--json"], { env: { HOME: tmpdir(), PATH: "" } }, (_, stdout) => resolve({ stdout })),
 		);
-		expect(JSON.parse(stdout)).toMatchObject({ error: "no_background", next: expect.stringContaining("notetide watch") });
+		expect(JSON.parse(stdout)).toMatchObject({ error: "no_background", next: expect.stringContaining("syncette watch") });
 	});
 });

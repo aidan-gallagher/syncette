@@ -1,4 +1,4 @@
-package app.notetide
+package app.syncette
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -98,18 +98,18 @@ class AppTest {
 
 	@Test
 	fun `turns the button's link into the server's`() {
-		assertEquals("https://notes.example.com/pair#vault=a&code=b", webLink("notetide://notes.example.com/pair#vault=a&code=b"))
-		assertEquals("http://localhost:8787/pair#vault=a", webLink("notetide://localhost:8787/pair#vault=a"))
+		assertEquals("https://notes.example.com/pair#vault=a&code=b", webLink("syncette://notes.example.com/pair#vault=a&code=b"))
+		assertEquals("http://localhost:8787/pair#vault=a", webLink("syncette://localhost:8787/pair#vault=a"))
 		assertEquals("https://notes.example.com/pair#vault=a", webLink(" https://notes.example.com/pair#vault=a\n"))
-		assertEquals("https://localhost.example.com/pair", webLink("notetide://localhost.example.com/pair"))
-		assertEquals("https://notes.example.com/pair#vault=a&code=b", webLink("  notetide connect ~/notes 'https://notes.example.com/pair#vault=a&code=b'"))
+		assertEquals("https://localhost.example.com/pair", webLink("syncette://localhost.example.com/pair"))
+		assertEquals("https://notes.example.com/pair#vault=a&code=b", webLink("  syncette connect ~/notes 'https://notes.example.com/pair#vault=a&code=b'"))
 		assertEquals("nonsense", webLink(" nonsense "))
 	}
 
 	@Test
 	fun `says which server a link really leads to`() {
-		assertEquals("notes.example.com", serverOf("notetide connect ~/notes 'https://notes.example.com/pair#vault=a&code=b'"))
-		assertEquals("evil.example.com", serverOf("notetide://notes.example.com@evil.example.com/pair#vault=a"))
+		assertEquals("notes.example.com", serverOf("syncette connect ~/notes 'https://notes.example.com/pair#vault=a&code=b'"))
+		assertEquals("evil.example.com", serverOf("syncette://notes.example.com@evil.example.com/pair#vault=a"))
 		for (wrong in listOf("", "nonsense", "https://", "https://notes.example.com\\@evil.example.com/pair")) assertEquals(null, serverOf(wrong))
 	}
 

@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-const file = process.argv[2] ?? join(homedir(), ".config", "notetide", "secrets.json");
+const file = process.argv[2] ?? join(homedir(), ".config", "syncette", "secrets.json");
 let secrets = await readFile(file, "utf8").catch(() => null);
 if (secrets === null) {
 	secrets = JSON.stringify({ SERVER_KEY: randomBytes(32).toString("hex") });

@@ -1,5 +1,5 @@
 [package]
-name = "notetide-android"
+name = "syncette-android"
 description = "Lets the Android app call the engine"
 version.workspace = true
 edition.workspace = true
@@ -7,10 +7,10 @@ license.workspace = true
 publish.workspace = true
 
 [lib]
-name = "notetide"
+name = "syncette"
 crate-type = ["cdylib"]
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22"
-notetide-engine = { path = "../../engine" }
+syncette-engine = { path = "../../engine" }
 rustls-platform-verifier = "0.7"

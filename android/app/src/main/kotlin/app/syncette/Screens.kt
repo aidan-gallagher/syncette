@@ -1,4 +1,4 @@
-package app.notetide
+package app.syncette
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
@@ -64,7 +64,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
-fun NotetideTheme(content: @Composable () -> Unit) {
+fun SyncetteTheme(content: @Composable () -> Unit) {
 	val isDark = isSystemInDarkTheme()
 	val context = LocalContext.current
 	val colors = when {
@@ -77,7 +77,7 @@ fun NotetideTheme(content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Screen(content: @Composable ColumnScope.() -> Unit) = Scaffold(topBar = { TopAppBar({ Text("Notetide") }) }) { inner ->
+private fun Screen(content: @Composable ColumnScope.() -> Unit) = Scaffold(topBar = { TopAppBar({ Text("Syncette") }) }) { inner ->
 	Column(Modifier.padding(inner).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), spacedBy(16.dp), content = content)
 }
 
@@ -102,24 +102,24 @@ private fun shortPath(path: String) = path.removePrefix(Environment.getExternalS
 fun SetUp(status: Status, access: Access, link: String, setLink: (String) -> Unit, allowFiles: () -> Unit, connect: (folder: String) -> Unit) = Screen {
 	var folder by rememberSaveable { mutableStateOf<String?>(null) }
 	var isChoosing by remember { mutableStateOf(false) }
-	Text("Keep your notes in sync with your other devices.")
+	Text("Keep your files in sync with your other devices.")
 
-	Section(if (access.files) "✓ Notetide can use your files" else "1. Let Notetide use your files") {
+	Section(if (access.files) "✓ Syncette can use your files" else "1. Let Syncette use your files") {
 		if (!access.files) {
-			Small("Notetide only touches the folder that you choose next.")
+			Small("Syncette only touches the folder that you choose next.")
 			Button(allowFiles) { Text("Allow") }
 		}
 	}
-	Section(if (folder != null) "✓ Notes folder: ${shortPath(folder!!)}" else "2. Choose your notes folder") {
+	Section(if (folder != null) "✓ Folder: ${shortPath(folder!!)}" else "2. Choose your folder") {
 		if (folder == null) Small("This is usually your Obsidian vault. It has to be in the phone's own storage, not inside Obsidian.")
 		OutlinedButton({ isChoosing = true }, enabled = access.files && !status.isBusy) { Text(if (folder == null) "Choose" else "Change") }
 	}
 	Section("3. Connect it") {
-		Small("On your computer, run  notetide add-device  and scan the code that it shows with this phone's camera. Then press the button on the page that opens.")
+		Small("On your computer, run  syncette add-device  and scan the code that it shows with this phone's camera. Then press the button on the page that opens.")
 		val server = serverOf(link)
 		val missing = when {
-			!access.files -> "First let Notetide use your files, in step 1."
-			folder == null -> "First choose your notes folder, in step 2."
+			!access.files -> "First let Syncette use your files, in step 1."
+			folder == null -> "First choose your folder, in step 2."
 			link.isBlank() -> "Scan the code or paste the link first."
 			server == null -> "This is not a complete link. Copy the whole link again."
 			else -> null
@@ -141,7 +141,7 @@ fun SetUp(status: Status, access: Access, link: String, setLink: (String) -> Uni
 			singleLine = true,
 		)
 		folder?.let { Small("Files that are already in ${shortPath(it)} are kept, and go to your other devices too.") }
-		// Any web page can open a link in this app, so it has to show where the notes would go.
+		// Any web page can open a link in this app, so it has to show where the files would go.
 		server?.let { Small("They will sync through the server $it.") }
 		Button(start, enabled = missing == null && !status.isBusy) { Text("Connect") }
 		missing?.let { Small(it) }
@@ -166,7 +166,7 @@ private fun FolderDialog(close: () -> Unit, choose: (String) -> Unit) {
 	}
 	AlertDialog(
 		onDismissRequest = close,
-		title = { Text("Notes folder") },
+		title = { Text("Folder") },
 		text = {
 			Column(Modifier.verticalScroll(rememberScrollState()), spacedBy(8.dp)) {
 				when {
@@ -174,7 +174,7 @@ private fun FolderDialog(close: () -> Unit, choose: (String) -> Unit) {
 					found!!.isEmpty() -> Small("No Obsidian vault found. Obsidian may keep it in its own private storage, which other apps cannot see. You can also choose or make an empty folder, and open it as a vault in Obsidian later.")
 					else -> found!!.forEach { TextButton({ choose(it) }, Modifier.fillMaxWidth()) { Text(shortPath(it), Modifier.fillMaxWidth()) } }
 				}
-				if (isWrong) Text("Notetide cannot use that folder. Choose one in the phone's own storage.", color = MaterialTheme.colorScheme.error)
+				if (isWrong) Text("Syncette cannot use that folder. Choose one in the phone's own storage.", color = MaterialTheme.colorScheme.error)
 			}
 		},
 		confirmButton = { TextButton({ picker.launch(null) }) { Text("Another folder") } },
@@ -223,11 +223,11 @@ fun Home(
 		status.failure?.takeIf { it.kind != NO_ACCESS }?.let { Small(it.text) }
 		if (status.failure != null && status.synced != null) Small("Last synced ${ago(status.synced, now)}. Your edits are safe on this phone until the next sync.")
 		Button(syncNow, Modifier.fillMaxWidth().height(56.dp), enabled = !status.isBusy && access.files) { Text("Sync now") }
-		if (!access.files) Text("Notetide may not use your files any more. Allow it in Android's settings, under All files access.", color = MaterialTheme.colorScheme.error)
+		if (!access.files) Text("Syncette may not use your files any more. Allow it in Android's settings, under All files access.", color = MaterialTheme.colorScheme.error)
 	}
 
 	Section("When to sync") {
-		Option("Whenever the phone is unlocked", "Works right away. Notes are usually up to date before you open them. Android shows a notification, which you can hide.", trigger == Trigger.UNLOCK) {
+		Option("Whenever the phone is unlocked", "Works right away. Files are usually up to date before you open them. Android shows a notification, which you can hide.", trigger == Trigger.UNLOCK) {
 			trigger = Trigger.UNLOCK
 			choose(Trigger.UNLOCK)
 		}
@@ -239,14 +239,14 @@ fun Home(
 	}
 
 	if (trigger == Trigger.APP && !access.watching) Section("Finish setting this up") {
-		Small("Until then, your notes only sync when you press Sync now.")
-		Small("1. Open Accessibility, press Notetide, and turn it on. Android then tells Notetide which app is open. Notetide cannot read your screen.")
+		Small("Until then, your files only sync when you press Sync now.")
+		Small("1. Open Accessibility, press Syncette, and turn it on. Android then tells Syncette which app is open. Syncette cannot read your screen.")
 		Button(openAccessibility) { Text("Open Accessibility") }
 		Small("2. Did Android refuse? Open the app info, press the three dots at the top, and choose Allow restricted settings. Then do step 1 again.")
 		OutlinedButton(openAppInfo) { Text("Open app info") }
 	}
 	if (trigger == Trigger.UNLOCK && access.watching) Section("Accessibility is not needed any more") {
-		Small("You can turn off Notetide there.")
+		Small("You can turn off Syncette there.")
 		TextButton(openAccessibility) { Text("Open Accessibility") }
 	}
 
@@ -265,7 +265,7 @@ fun Home(
 	if (isLeaving) AlertDialog(
 		onDismissRequest = { isLeaving = false },
 		title = { Text("Disconnect this phone?") },
-		text = { Text("Your notes stay on this phone, but stop syncing. To connect it again, you need a new link from your computer.") },
+		text = { Text("Your files stay on this phone, but stop syncing. To connect it again, you need a new link from your computer.") },
 		confirmButton = {
 			TextButton({
 				isLeaving = false

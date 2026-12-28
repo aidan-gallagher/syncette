@@ -4,7 +4,7 @@ interface Props {
 	run: string;
 }
 const { run } = Astro.props;
-const shown = run.replaceAll("FOLDER", "~/notes").replaceAll("SERVER", "https://notetide.<your subdomain>.workers.dev");
+const shown = run.replaceAll("FOLDER", "~/my-folder").replaceAll("SERVER", "https://syncette.<your subdomain>.workers.dev");
 ---
 
 <div class="command">

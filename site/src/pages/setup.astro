@@ -22,7 +22,7 @@ const STEPS = [
 const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { type: "svg", margin: 2, color: { dark: "#0e3a53", light: "#ffffff" } });
 ---
 
-<Page title="Set up Notetide" description="Start your own server, then connect your laptop and phone.">
+<Page title="Set up Syncette" description="Start your own server, then connect your laptop and phone.">
 	<div class="inside guide">
 		<nav aria-label="Steps">
 			<ol>
@@ -31,7 +31,7 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 		</nav>
 
 		<div class="steps">
-			<h1>Set up Notetide</h1>
+			<h1>Set up Syncette</h1>
 			<p class="lead">You start a small server in your own Cloudflare account, then connect your laptop and phone to it.</p>
 
 			<h2 class="need">What you need</h2>
@@ -42,7 +42,7 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 			</ul>
 
 			<Step id="server" title="Start your server" place="On your laptop">
-				<Command run={"git clone https://github.com/aidan-gallagher/notetide\ncd notetide\nnpm install\nnpm run deploy"} />
+				<Command run={"git clone https://github.com/aidan-gallagher/syncette\ncd syncette\nnpm install\nnpm run deploy"} />
 				<p>The last command puts the server in your Cloudflare account, and prints its address. The address ends in <code>workers.dev</code>.</p>
 				<p class="careful"><strong>Do the next step straight away.</strong> Until your laptop is connected, the server accepts the first device that asks.</p>
 			</Step>
@@ -50,15 +50,15 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 			<Step id="laptop" title="Connect your laptop" place="On your laptop">
 				<p>Fill these in, and the commands below change to match. What you type stays in this browser.</p>
 				<div class="fields">
-					<label>Your server’s address <input data-fill="SERVER" type="url" placeholder="https://notetide.example.workers.dev" autocomplete="off" spellcheck="false" /></label>
-					<label>Your notes folder <input data-fill="FOLDER" type="text" placeholder="~/notes" autocomplete="off" spellcheck="false" /></label>
+					<label>Your server’s address <input data-fill="SERVER" type="url" placeholder="https://syncette.example.workers.dev" autocomplete="off" spellcheck="false" /></label>
+					<label>Your folder <input data-fill="FOLDER" type="text" placeholder="~/my-folder" autocomplete="off" spellcheck="false" /></label>
 				</div>
-				<p>Run this in the same <code>notetide</code> folder as before:</p>
-				<Command run={"cargo install --path cli\nnotetide connect FOLDER SERVER"} />
+				<p>Run this in the same <code>syncette</code> folder as before:</p>
+				<Command run={"cargo install --path cli\nsyncette connect FOLDER SERVER"} />
 				<p>You should see that your folder <strong>now stays in sync</strong>. It syncs in the background, also after a restart.</p>
-				<p class="careful"><strong>Save the recovery code that it shows,</strong> in a password manager or on paper, and not in your notes. If you lose every device, only this code brings your notes back. Anyone who has it can read them. To see it again, run <code>notetide recovery-code</code>.</p>
-				<Stuck problem="It says the server already has your notes">
-					<p>Something else connected to this server first. If that was another computer of yours, run <code>notetide add-device</code> there, and paste the link that it shows. If you lost every device, paste your recovery code. If you don’t know what it was, don’t put notes on this server.</p>
+				<p class="careful"><strong>Save the recovery code that it shows,</strong> in a password manager or on paper, and not in the synced folder. If you lose every device, only this code brings your files back. Anyone who has it can read them. To see it again, run <code>syncette recovery-code</code>.</p>
+				<Stuck problem="It says the server already has your files">
+					<p>Something else connected to this server first. If that was another computer of yours, run <code>syncette add-device</code> there, and paste the link that it shows. If you lost every device, paste your recovery code. If you don’t know what it was, don’t put files on this server.</p>
 				</Stuck>
 			</Step>
 
@@ -66,13 +66,13 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 				<div class="get">
 					<div>
 						<p class="not-phone">Scan this code with your phone’s camera. It opens this step there, so you can follow the rest on your phone.</p>
-						<p><a class="button" href="/notetide.apk">Download the app</a></p>
+						<p><a class="button" href="/syncette.apk">Download the app</a></p>
 						<ol>
 							<li>Chrome warns that the file might be harmful. Press <strong>Download anyway</strong>.</li>
 							<li>When the download is done, open it. If Android asks whether Chrome may install apps, press <strong>Only this time</strong>.</li>
 							<li>Press <strong>Continue</strong> if Android warns you once more, then <strong>Install</strong>.</li>
 						</ol>
-						<p>You see these warnings because Notetide isn’t in Google’s app store yet.</p>
+						<p>You see these warnings because Syncette isn’t in Google’s app store yet.</p>
 					</div>
 					<div class="code not-phone" role="img" aria-label="Code that opens this page on your phone" set:html={code} />
 				</div>
@@ -82,40 +82,40 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 				<div class="beside">
 					<div>
 						<ol>
-							<li>Open Notetide, and press <strong>Allow</strong>. Turn on access to files, then go back.</li>
-							<li>Press <strong>Choose</strong>, and pick your notes folder.</li>
+							<li>Open Syncette, and press <strong>Allow</strong>. Turn on access to files, then go back.</li>
+							<li>Press <strong>Choose</strong>, and pick your folder.</li>
 							<li>
 								On your laptop, run this. It shows a code to scan.
-								<Command run="notetide add-device" />
+								<Command run="syncette add-device" />
 							</li>
 							<li>Scan the code with your phone’s camera, and open the link.</li>
-							<li>Press <strong>Open the Notetide app</strong>, then <strong>Connect</strong>.</li>
+							<li>Press <strong>Open the Syncette app</strong>, then <strong>Connect</strong>.</li>
 						</ol>
-						<p>You should see <strong>Synced just now</strong>, with your notes listed under <strong>Recent</strong>.</p>
+						<p>You should see <strong>Synced just now</strong>, with your files listed under <strong>Recent</strong>.</p>
 					</div>
-					<Screen image={connect} alt="The app with files allowed, a notes folder chosen, and the link filled in">Both ticks are there and the link is filled in, so <strong>Connect</strong> works.</Screen>
+					<Screen image={connect} alt="The app with files allowed, a folder chosen, and the link filled in">Both ticks are there and the link is filled in, so <strong>Connect</strong> works.</Screen>
 				</div>
 				<Stuck problem="The Connect button is grey">
 					<p>The line below the button says what’s missing. The first two steps need a tick, and the link box can’t be empty.</p>
 				</Stuck>
 				<Stuck problem="The camera doesn’t open the link">
-					<p>Send yourself the link that <code>notetide add-device</code> shows below the code, and paste it into the app. Send it privately, because it gives access to your notes.</p>
+					<p>Send yourself the link that <code>syncette add-device</code> shows below the code, and paste it into the app. Send it privately, because it gives access to your files.</p>
 				</Stuck>
 				<Stuck problem="It says the link was already used or has expired">
-					<p>Each link works once, within ten minutes. Run <code>notetide add-device</code> again for a new one.</p>
+					<p>Each link works once, within ten minutes. Run <code>syncette add-device</code> again for a new one.</p>
 				</Stuck>
 				<Stuck problem="My Obsidian vault isn’t in the list">
-					<p>Obsidian may keep it in private storage, which other apps can’t see. Make a new vault in Obsidian, and choose to keep it in the phone’s own storage, such as <code>Documents</code>. Then pick that folder in Notetide.</p>
+					<p>Obsidian may keep it in private storage, which other apps can’t see. Make a new vault in Obsidian, and choose to keep it in the phone’s own storage, such as <code>Documents</code>. Then pick that folder in Syncette.</p>
 				</Stuck>
 			</Step>
 
 			<Step id="by-itself" title="Choose when it syncs" place="On your phone">
-				<p>Your notes now sync whenever the phone is unlocked. Android asks whether Notetide may show a notification for this. It syncs either way. <strong>If you’re happy with that, go on to the next step.</strong></p>
-				<p>To use less battery, Notetide can sync only while you use Obsidian. To notice that, it needs a permission called Accessibility. Android blocks this at first for apps from outside its store, so you unlock it once.</p>
+				<p>Your files now sync whenever the phone is unlocked. Android asks whether Syncette may show a notification for this. It syncs either way. <strong>If you’re happy with that, go on to the next step.</strong></p>
+				<p>To use less battery, Syncette can sync only while you use Obsidian. To notice that, it needs a permission called Accessibility. Android blocks this at first for apps from outside its store, so you unlock it once.</p>
 				<ol class="screens">
 					<li>
 						<Screen image={denied} alt="Android’s message: App was denied access">
-							In Notetide, choose <strong>Only while I use Obsidian</strong>. Press <strong>Open Accessibility</strong>, then <strong>Notetide</strong>. Android refuses. Press <strong>Close</strong>, and go back.
+							In Syncette, choose <strong>Only while I use Obsidian</strong>. Press <strong>Open Accessibility</strong>, then <strong>Syncette</strong>. Android refuses. Press <strong>Close</strong>, and go back.
 						</Screen>
 					</li>
 					<li>
@@ -125,16 +125,16 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 					</li>
 					<li>
 						<Screen image={warning} alt="Android’s warning about full control, with an Allow button">
-							Go back to <strong>Accessibility</strong>, and turn on Notetide. Press <strong>Allow</strong>.
+							Go back to <strong>Accessibility</strong>, and turn on Syncette. Press <strong>Allow</strong>.
 						</Screen>
 					</li>
 				</ol>
 				<p>The app should now say <strong>✓ Set up in Android’s settings</strong>.</p>
-				<Stuck problem="Android says that Notetide gets full control of my phone">
-					<p>Android shows the same warning for every app with this permission. Notetide only uses it to see which app is open. It tells Android not to let it look through your screen, and it has no code to press or type anything.</p>
+				<Stuck problem="Android says that Syncette gets full control of my phone">
+					<p>Android shows the same warning for every app with this permission. Syncette only uses it to see which app is open. It tells Android not to let it look through your screen, and it has no code to press or type anything.</p>
 				</Stuck>
 				<Stuck problem="Allow restricted settings isn’t there">
-					<p>Try to turn on Notetide under <strong>Accessibility</strong> once more, then look again. If it’s still missing, check whether <strong>Advanced Protection</strong> is on in your phone’s security settings, because it can block this.</p>
+					<p>Try to turn on Syncette under <strong>Accessibility</strong> once more, then look again. If it’s still missing, check whether <strong>Advanced Protection</strong> is on in your phone’s security settings, because it can block this.</p>
 				</Stuck>
 			</Step>
 
@@ -143,9 +143,9 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 					<li>Open a note in Obsidian on your phone, and add a line.</li>
 					<li>Open the same note on your laptop. The line appears within a few seconds.</li>
 					<li>Change it on your laptop, and watch your phone.</li>
-					<li>On your laptop, run <code>notetide status</code>. It lists both devices, and says whether everything is in sync.</li>
+					<li>On your laptop, run <code>syncette status</code>. It lists both devices, and says whether everything is in sync.</li>
 				</ol>
-				<p>To add another computer, run <code>notetide add-device</code> on this one. It shows the command to run there.</p>
+				<p>To add another computer, run <code>syncette add-device</code> on this one. It shows the command to run there.</p>
 			</Step>
 		</div>
 	</div>
@@ -220,8 +220,8 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 		// The address may be copied with a path after it.
 		const server = given.SERVER?.match(/^(https?:\/\/)?([^/\s]+)/);
 		const words: Record<string, string> = {
-			FOLDER: given.FOLDER ? quote(given.FOLDER) : "~/notes",
-			SERVER: server ? quote((server[1] ?? "https://") + server[2]) : "https://notetide.<your subdomain>.workers.dev",
+			FOLDER: given.FOLDER ? quote(given.FOLDER) : "~/my-folder",
+			SERVER: server ? quote((server[1] ?? "https://") + server[2]) : "https://syncette.<your subdomain>.workers.dev",
 		};
 		for (const { element } of commands) element.textContent = element.dataset.run!.replace(/FOLDER|SERVER/g, (word) => words[word]);
 	}

@@ -5,7 +5,7 @@ const PART = 64 * 1024;
 const TAG = 16;
 
 const mac = (key: Buffer, text: string | Buffer) => createHmac("sha256", key).update(text).digest();
-const derive = (key: Buffer, purpose: string) => mac(key, `notetide/1/${purpose}`);
+const derive = (key: Buffer, purpose: string) => mac(key, `syncette/1/${purpose}`);
 
 function seal(key: Buffer, nonce: Buffer, bytes: Buffer, about = ""): Buffer {
 	const cipher = createCipheriv("aes-256-gcm", key, nonce).setAAD(Buffer.from(about));

@@ -1,6 +1,6 @@
 [package]
-name = "notetide"
-description = "Keeps a folder of notes in sync, through your own Cloudflare server"
+name = "syncette"
+description = "Keeps a folder in sync, through your own Cloudflare server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ publish.workspace = true
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-notetide-engine = { path = "../engine" }
+syncette-engine = { path = "../engine" }
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
 rpassword = "7"
 serde = { version = "1", features = ["derive"] }

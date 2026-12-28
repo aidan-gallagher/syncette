@@ -1,4 +1,4 @@
-package app.notetide
+package app.syncette
 
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
 		enableEdgeToEdge()
 		link = savedInstanceState?.getString("link") ?: intent.dataString.orEmpty()
 		setContent {
-			val status by notetide.sync.status.collectAsState()
+			val status by syncette.sync.status.collectAsState()
 			// Android can put an app to sleep once it is out of sight, and a first sync can take minutes.
 			if (status.isBusy) window.addFlags(FLAG_KEEP_SCREEN_ON) else window.clearFlags(FLAG_KEEP_SCREEN_ON)
 			// A link works only once.
@@ -44,9 +44,9 @@ class MainActivity : ComponentActivity() {
 				if (status.folder != null) link = ""
 				UnlockedService.update(this@MainActivity)
 			}
-			NotetideTheme {
-				if (status.folder == null) SetUp(status, access, link, { link = it }, ::openFileAccess, { notetide.sync.pair(it, link, deviceName()) })
-				else Home(status, access, notetide.settings, ::apps, ::choose, notetide.sync::syncNow, ::openAccessibility, ::openAppInfo, notetide.sync::leave)
+			SyncetteTheme {
+				if (status.folder == null) SetUp(status, access, link, { link = it }, ::openFileAccess, { syncette.sync.pair(it, link, deviceName()) })
+				else Home(status, access, syncette.settings, ::apps, ::choose, syncette.sync::syncNow, ::openAccessibility, ::openAppInfo, syncette.sync::leave)
 			}
 		}
 	}
@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
 	}
 
 	private fun choose(trigger: Trigger) {
-		notetide.sync.choose(trigger)
+		syncette.sync.choose(trigger)
 		UnlockedService.update(this)
 	}
 

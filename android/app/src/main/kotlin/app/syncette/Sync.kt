@@ -1,4 +1,4 @@
-package app.notetide
+package app.syncette
 
 import android.content.Context
 import android.os.Environment
@@ -42,7 +42,7 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 	private val saved = context.getSharedPreferences("status", Context.MODE_PRIVATE)
 	private val worker = Executors.newSingleThreadExecutor()
 	private val main = Handler(Looper.getMainLooper())
-	private val awake = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "notetide:sync").apply { setReferenceCounted(false) }
+	private val awake = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "syncette:sync").apply { setReferenceCounted(false) }
 	private val connection = Connection(settings.trigger, ::connect, Native::stop)
 	private val finish = Runnable { connection.finish() }
 
@@ -97,7 +97,7 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 		syncNow()
 	}
 
-	/** Forgets the vault. The notes stay on the phone. */
+	/** Forgets the vault. The files stay on the phone. */
 	fun leave() {
 		val folder = settings.folder ?: return
 		connection.closed(connection.trigger)
@@ -142,7 +142,7 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 	 * Without the permission, Android can hide files instead of refusing them, and the engine would take them for deleted.
 	 * Android ends the app when the permission is taken away, so it is enough to ask before each sync.
 	 */
-	private fun ifAllowed(work: () -> String?): String? = if (Environment.isExternalStorageManager()) work() else "$NO_ACCESS\tNotetide may not use your files"
+	private fun ifAllowed(work: () -> String?): String? = if (Environment.isExternalStorageManager()) work() else "$NO_ACCESS\tSyncette may not use your files"
 
 	private fun finished() = mutableStatus.update { it.copy(isBusy = false, failure = null, synced = System.currentTimeMillis()) }
 

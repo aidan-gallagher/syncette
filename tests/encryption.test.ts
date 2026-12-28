@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { API } from "../src/protocol.ts";
 import type { FileInfo, Version } from "../src/protocol.ts";
 import { hashOf, newKey, openContent, openPath, prove, sealContent, sealPath } from "./crypt.ts";
-import { cleanUp, Folder, json, notetide } from "./notetide.ts";
+import { cleanUp, Folder, json, syncette } from "./syncette.ts";
 import { SERVER_KEY } from "./server.ts";
 import { ask, call, link, newVault, save, sleep, until, upload } from "./vault.ts";
 import type { Connection } from "./vault.ts";
@@ -36,18 +36,18 @@ const list = async (vault: Connection) => (await call(vault, { type: "list" })).
 it("has the format that the docs describe", () => {
 	const key = Buffer.from(Array.from({ length: 32 }, (_, index) => index));
 	// The engine's own tests have the same values, and so has `docs/encryption.md`.
-	expect(hashOf(key, "hello")).toBe("05f734d40e09af5923981a828dc65862c492f1330277bd4aa8abc3c44671925d");
-	expect(sealContent(key, "hello").toString("hex")).toBe("c49af572f9914fd905033af51d008924e98498baca");
+	expect(hashOf(key, "hello")).toBe("1b3c216ed07af6875a74155b3d3acffeb8d1007247917cd721f8fde74936119d");
+	expect(sealContent(key, "hello").toString("hex")).toBe("494a1eb812225514753689ac7222106afd6c6fbd6e");
 	const file = { id: "file", version: 1, path: sealPath(key, "a.md"), hash: hashOf(key, "hello") };
-	expect(prove(key, file)).toBe("veJ4qql587KFgLvTiD5zKzeX2Y1_XaCXIpm4yBrHL7E");
-	expect(prove(key, { ...file, version: 2, hash: null })).toBe("G842znwKXgQSaB2I9vJt5K3ODkKKONENSIbKAGNWx0A");
-	expect(file.path).toBe("deW-fFI6LuxDTfOXciEG8aMPlUEvVRUgYVZwMXc0TFbpZmT0CjOiwj32sKAQO4HFTrSPp-MEgybPYKw8");
+	expect(prove(key, file)).toBe("sEvasVtAtxMikTPKsCq8vkmfNCpdHm2pJEjtZ2me_ZU");
+	expect(prove(key, { ...file, version: 2, hash: null })).toBe("R02YT3X6jPAUQzUwa_0aF624mr8cq_jMeQfmBNcJXcg");
+	expect(file.path).toBe("oH3pIwdBCc3-KxahHqw5YKq3yZ7PuuR2fjPjtgjKXfjA653AIiYGNwyXY_J4w2bBxP1tHbYJurMNTY8p");
 });
 
 describe.concurrent("what somebody else sees on this computer", () => {
 	it("is nothing of the key, or of copies of notes", async () => {
 		const folder = await Folder.paired(await newVault());
-		expect(statSync(folder.full(".notetide")).mode & 0o777).toBe(0o700);
+		expect(statSync(folder.full(".syncette")).mode & 0o777).toBe(0o700);
 	});
 
 	it("shows no text from other devices that a terminal would obey", async () => {
@@ -55,8 +55,8 @@ describe.concurrent("what somebody else sees on this computer", () => {
 		const folder = await Folder.paired(vault, {}, "\x1b]52;c;ZXZpbA==\x07\n  Fake line\x9b2J");
 		await save(vault, "\x1b[2Jevil\nname.md", "text");
 		const output = [
-			(await notetide("sync", folder.path)).stdout,
-			(await notetide("remove-device", "nobody", folder.path).catch((error: { stderr: string }) => ({ stdout: error.stderr }))).stdout,
+			(await syncette("sync", folder.path)).stdout,
+			(await syncette("remove-device", "nobody", folder.path).catch((error: { stderr: string }) => ({ stdout: error.stderr }))).stdout,
 		];
 		expect(output[0]).toContain("evil");
 		expect(output[1]).toContain("Fake line");
@@ -117,13 +117,13 @@ describe("what the server gets to see", () => {
 		a.write("Quokkafolder/Marzipanfile.md", "Xylophonetext\n");
 		a.write("Quokkafolder/picture.bin", Buffer.concat([Buffer.from([0, 255, 128]), Buffer.from("Platypusbinary"), randomBytes(2_000_000)]));
 		a.write("Capybaradeleted.md", "Capybaradeleted\n");
-		await notetide("connect", a.path, await through(), "--name", control, "--no-background");
+		await syncette("connect", a.path, await through(), "--name", control, "--no-background");
 
 		// A second device, with a pairing link that the program made itself.
 		const b = new Folder();
 		const pairing = (await json(["add-device", a.path])).link as string;
 		secrets.push(values(pairing).get("secret")!);
-		await notetide("connect", b.path, pairing, "--no-background");
+		await syncette("connect", b.path, pairing, "--no-background");
 		b.watch();
 		await until(() => b.log.includes("Connected"));
 
@@ -140,7 +140,7 @@ describe("what the server gets to see", () => {
 		// A third one, with the recovery code.
 		recovery = (await json(["recovery-code", a.path])).recoveryCode;
 		const c = new Folder();
-		await notetide("connect", c.path, recovery, "--no-background");
+		await syncette("connect", c.path, recovery, "--no-background");
 		expect(c.files()).toEqual(a.files());
 
 		// What the server has, asked directly.
@@ -217,7 +217,7 @@ describe.concurrent("damaged content on the server", () => {
 			expect(b.files()).toEqual({ ...own, "other.md": "other\nchanged\n" });
 			expect(b.trash()).toEqual([]);
 			// Otherwise each try would fill the disk a little more.
-			expect(readdirSync(b.full(".notetide/tmp"))).toEqual([]);
+			expect(readdirSync(b.full(".syncette/tmp"))).toEqual([]);
 			expect(await list(vault)).toEqual(server);
 		}
 		const c = new Folder();
@@ -257,7 +257,7 @@ describe.concurrent("a server that was taken over", () => {
 		servers.push(relay);
 		await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", resolve));
 		const folder = new Folder();
-		await notetide("connect", folder.path, (await link(vault)).replace(vault.server, `http://127.0.0.1:${(relay.address() as AddressInfo).port}`), "--no-background");
+		await syncette("connect", folder.path, (await link(vault)).replace(vault.server, `http://127.0.0.1:${(relay.address() as AddressInfo).port}`), "--no-background");
 		return { folder, attack: (next) => (alter = next) };
 	}
 
@@ -429,11 +429,11 @@ describe.concurrent("the recovery code", () => {
 		const { server } = await newVault();
 		const [a, b] = [new Folder(), new Folder()];
 		for (const [path, content] of Object.entries(files)) a.write(path, content);
-		process.env.NOTETIDE_KEY = SERVER_KEY;
+		process.env.SYNCETTE_KEY = SERVER_KEY;
 		const answer = json(["connect", a.path, server, "--name", "One", "--no-background"]);
-		delete process.env.NOTETIDE_KEY;
+		delete process.env.SYNCETTE_KEY;
 		const connected = await answer;
-		expect(connected).toMatchObject({ code: 0, state: "synced", recoveryCommand: `notetide recovery-code ${a.path}` });
+		expect(connected).toMatchObject({ code: 0, state: "synced", recoveryCommand: `syncette recovery-code ${a.path}` });
 
 		const recovery = (await json(["recovery-code", a.path])).recoveryCode as string;
 		expect(recovery).toContain("/recover#");

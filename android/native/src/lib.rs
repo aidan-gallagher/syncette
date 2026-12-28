@@ -10,7 +10,7 @@ use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JObject, JString, JValue};
 use jni::sys::jlong;
 use jni::{Env, EnvUnowned, jni_sig, jni_str};
-use notetide_engine::{Connection, Controls, Error, Look, Place, Report, Vault, pair};
+use syncette_engine::{Connection, Controls, Error, Look, Place, Report, Vault, pair};
 
 type JniResult<T> = Result<T, jni::errors::Error>;
 
@@ -70,12 +70,12 @@ fn open(env: &mut Env, folder: &JString, state: &JString, listener: &JObject) ->
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_notetide_Native_init<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>, context: JObject<'local>) {
+pub extern "system" fn Java_app_syncette_Native_init<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>, context: JObject<'local>) {
 	env.with_env(|env| rustls_platform_verifier::android::init_with_env(env, context)).resolve::<ThrowRuntimeExAndDefault>();
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_notetide_Native_pair<'local>(
+pub extern "system" fn Java_app_syncette_Native_pair<'local>(
 	mut env: EnvUnowned<'local>,
 	_: JClass<'local>,
 	folder: JString<'local>,
@@ -92,7 +92,7 @@ pub extern "system" fn Java_app_notetide_Native_pair<'local>(
 
 /// Takes this device off the vault's list.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_notetide_Native_leave<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>, folder: JString<'local>, state: JString<'local>) -> JString<'local> {
+pub extern "system" fn Java_app_syncette_Native_leave<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>, folder: JString<'local>, state: JString<'local>) -> JString<'local> {
 	env.with_env(|env| -> JniResult<_> {
 		let result = Connection::open(&place(env, &folder, &state)?).and_then(|connection| connection.leave());
 		answer(env, explain(result))
@@ -101,7 +101,7 @@ pub extern "system" fn Java_app_notetide_Native_leave<'local>(mut env: EnvUnowne
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_notetide_Native_sync<'local>(
+pub extern "system" fn Java_app_syncette_Native_sync<'local>(
 	mut env: EnvUnowned<'local>,
 	_: JClass<'local>,
 	folder: JString<'local>,
@@ -118,7 +118,7 @@ pub extern "system" fn Java_app_notetide_Native_sync<'local>(
 
 /// Returns once `stop` was called and the last changes are sent, or if something goes wrong.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_notetide_Native_watch<'local>(
+pub extern "system" fn Java_app_syncette_Native_watch<'local>(
 	mut env: EnvUnowned<'local>,
 	_: JClass<'local>,
 	folder: JString<'local>,
@@ -145,12 +145,12 @@ pub extern "system" fn Java_app_notetide_Native_watch<'local>(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_notetide_Native_syncNow<'local>(_: EnvUnowned<'local>, _: JClass<'local>) {
+pub extern "system" fn Java_app_syncette_Native_syncNow<'local>(_: EnvUnowned<'local>, _: JClass<'local>) {
 	current(|current| current.controls.as_ref().map(Controls::sync_now));
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_notetide_Native_stop<'local>(_: EnvUnowned<'local>, _: JClass<'local>) {
+pub extern "system" fn Java_app_syncette_Native_stop<'local>(_: EnvUnowned<'local>, _: JClass<'local>) {
 	current(|current| {
 		current.must_stop = current.controls.is_none();
 		current.controls.as_ref().map(Controls::stop)

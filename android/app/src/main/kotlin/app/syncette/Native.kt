@@ -1,4 +1,4 @@
-package app.notetide
+package app.syncette
 
 import android.content.Context
 
@@ -11,7 +11,7 @@ interface Listener {
 /** The engine, in `android/native`. Calls that return a text say what went wrong, as a kind (offline, removed or other), a tab, and an explanation. */
 object Native {
 	init {
-		System.loadLibrary("notetide")
+		System.loadLibrary("syncette")
 	}
 
 	/** Has to come before anything else. */

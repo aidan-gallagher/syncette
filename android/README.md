@@ -35,7 +35,7 @@ The release build is signed with your computer's debug key for now. Android only
 With the app open on a connected phone:
 
 ```bash
-$ANDROID_HOME/platform-tools/adb logcat --pid=$($ANDROID_HOME/platform-tools/adb shell pidof -s app.notetide)
+$ANDROID_HOME/platform-tools/adb logcat --pid=$($ANDROID_HOME/platform-tools/adb shell pidof -s app.syncette)
 ```
 
 The app writes no log messages of its own, so use this to find crashes. To see what synced, look under **Recent** in the app.

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The logo, a tide coming in over a note. site/public/logo.svg is the same drawing. -->
+<!-- The logo, a tide coming in over a file. site/public/logo.svg is the same drawing. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
 	<group android:translateX="21.500" android:translateY="22">
 		<path android:fillColor="#F8E7AE" android:pathData="M18,5h20.500L53,19.500V53a6,6 0,0 1,-6 6H18a6,6 0,0 1,-6 -6V11a6,6 0,0 1,6 -6z" />

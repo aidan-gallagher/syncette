@@ -9,7 +9,7 @@ export { Owner } from "./server.ts";
 export { FileVault } from "./vault.ts";
 
 const FIRST_IS_CONNECTED =
-	"The first device is already connected to this server. To add a new device, run \"notetide add-device\" on a connected device";
+	"The first device is already connected to this server. To add a new device, run \"syncette add-device\" on a connected device";
 
 const NOT_CONNECTED = "This device is not connected to the vault";
 

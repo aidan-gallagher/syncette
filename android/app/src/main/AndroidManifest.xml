@@ -16,9 +16,9 @@
 		</intent>
 	</queries>
 
-	<!-- No backup, because it would hold the token and the key, which give access to the notes. -->
+	<!-- No backup, because it would hold the token and the key, which give access to the files. -->
 	<application
-		android:name=".NotetideApp"
+		android:name=".SyncetteApp"
 		android:allowBackup="false"
 		android:dataExtractionRules="@xml/no_backup"
 		android:icon="@mipmap/icon"
@@ -36,7 +36,7 @@
 				<action android:name="android.intent.action.VIEW" />
 				<category android:name="android.intent.category.DEFAULT" />
 				<category android:name="android.intent.category.BROWSABLE" />
-				<data android:scheme="notetide" android:path="/pair" android:host="*" />
+				<data android:scheme="syncette" android:path="/pair" android:host="*" />
 			</intent-filter>
 		</activity>
 		<service
@@ -51,7 +51,7 @@
 		</service>
 		<!-- Not of the type dataSync, because Android stops those after six hours a day, and does not let them start after a restart. -->
 		<service android:name=".UnlockedService" android:exported="false" android:foregroundServiceType="specialUse">
-			<property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps a folder of notes in sync with the user's own server while the phone is unlocked, if the user chooses this" />
+			<property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps a folder in sync with the user's own server while the phone is unlocked, if the user chooses this" />
 		</service>
 		<receiver android:name=".Restarted" android:exported="false">
 			<intent-filter>

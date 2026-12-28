@@ -37,10 +37,10 @@ impl fmt::Display for Error {
 			Self::Offline(why) => write!(f, "Cannot reach the server: {}", why.split(" (os error").next().unwrap_or(why)),
 			Self::Removed => write!(f, "This device was removed from the vault. To connect it again, make a new pairing link on another device"),
 			Self::NeedsKey => write!(f, "This server needs its key"),
-			Self::NeedsLink => write!(f, "This server already has your notes, so this device needs a link from one that is connected"),
+			Self::NeedsLink => write!(f, "This server already has your files, so this device needs a link from one that is connected"),
 			Self::NotConnected(folder) => write!(f, "{} is not connected yet", folder.display()),
 			Self::AlreadyConnected(folder) => write!(f, "{} is connected already", folder.display()),
-			Self::Busy(folder) => write!(f, "Another notetide already syncs {}", folder.display()),
+			Self::Busy(folder) => write!(f, "Another syncette already syncs {}", folder.display()),
 			Self::Refused(why) | Self::Local(why) => write!(f, "{why}"),
 		}
 	}

@@ -51,7 +51,7 @@ impl Crypt {
 
 	fn new(vault: [u8; KEY_BYTES]) -> Self {
 		let root = hmac::Key::new(hmac::HMAC_SHA256, &vault);
-		let derive = |purpose: &str| hmac::sign(&root, format!("notetide/1/{purpose}").as_bytes());
+		let derive = |purpose: &str| hmac::sign(&root, format!("syncette/1/{purpose}").as_bytes());
 		let hmac_key = |purpose: &str| hmac::Key::new(hmac::HMAC_SHA256, derive(purpose).as_ref());
 		Self(Arc::new(Keys {
 			vault,
@@ -80,7 +80,7 @@ impl Crypt {
 
 	/// The key for in a recovery code.
 	pub fn text(&self) -> String {
-		let check = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &self.0.vault), b"notetide/1/check");
+		let check = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &self.0.vault), b"syncette/1/check");
 		BASE64.encode([&self.0.vault[..], &check.as_ref()[..CHECK_BYTES]].concat())
 	}
 
@@ -174,7 +174,7 @@ impl Crypt {
 		open().ok_or_else(|| Error::Local("Cannot decrypt the server's list of files. It is damaged, or belongs to another key".into()))
 	}
 
-	/// Proves that a device of this vault made this version of a file. Without that, the server could put one note's content in place of another's, or say that a note was deleted.
+	/// Proves that a device of this vault made this version of a file. Without that, the server could put one file's content in place of another's, or say that a file was deleted.
 	pub fn prove(&self, id: &str, version: u64, sealed_path: &str, hash: Option<&str>) -> String {
 		BASE64.encode(hmac::sign(&self.0.proofs, statement(id, version, sealed_path, hash).as_bytes()))
 	}
@@ -221,7 +221,7 @@ fn cipher(key: &[u8]) -> LessSafeKey {
 }
 
 fn secret_cipher(secret: &[u8]) -> LessSafeKey {
-	cipher(hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, secret), b"notetide/1/invite").as_ref())
+	cipher(hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, secret), b"syncette/1/invite").as_ref())
 }
 
 fn nonce_of(number: u64) -> Nonce {
@@ -353,7 +353,7 @@ mod tests {
 		}
 	}
 
-	/// Notes on servers are in this format, so it cannot change by accident. `tests/encryption.test.ts` checks the same values with other code.
+	/// Files on servers are in this format, so it cannot change by accident. `tests/encryption.test.ts` checks the same values with other code.
 	#[test]
 	fn keeps_its_format() {
 		let crypt = Crypt::from_bytes(&(0..32).collect::<Vec<_>>()).unwrap();
@@ -364,11 +364,11 @@ mod tests {
 		assert_eq!(proofs, KNOWN_PROOFS);
 	}
 
-	const KNOWN_PROOFS: [&str; 2] = ["veJ4qql587KFgLvTiD5zKzeX2Y1_XaCXIpm4yBrHL7E", "G842znwKXgQSaB2I9vJt5K3ODkKKONENSIbKAGNWx0A"];
+	const KNOWN_PROOFS: [&str; 2] = ["sEvasVtAtxMikTPKsCq8vkmfNCpdHm2pJEjtZ2me_ZU", "R02YT3X6jPAUQzUwa_0aF624mr8cq_jMeQfmBNcJXcg"];
 
 	const KNOWN: [&str; 3] = [
-		"05f734d40e09af5923981a828dc65862c492f1330277bd4aa8abc3c44671925d",
-		"c49af572f9914fd905033af51d008924e98498baca",
-		"deW-fFI6LuxDTfOXciEG8aMPlUEvVRUgYVZwMXc0TFbpZmT0CjOiwj32sKAQO4HFTrSPp-MEgybPYKw8",
+		"1b3c216ed07af6875a74155b3d3acffeb8d1007247917cd721f8fde74936119d",
+		"494a1eb812225514753689ac7222106afd6c6fbd6e",
+		"oH3pIwdBCc3-KxahHqw5YKq3yZ7PuuR2fjPjtgjKXfjA653AIiYGNwyXY_J4w2bBxP1tHbYJurMNTY8p",
 	];
 }

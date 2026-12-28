@@ -1,4 +1,4 @@
-//! Keeps a folder in sync with a Notetide server.
+//! Keeps a folder in sync with a Syncette server.
 
 mod crypt;
 mod error;

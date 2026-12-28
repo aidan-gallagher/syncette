@@ -15,12 +15,12 @@ function stop() {
 
 if (action === "enable") {
 	mkdirSync(`${units}/default.target.wants`, { recursive: true });
-	if (!existsSync(link)) symlinkSync(`${units}/notetide@.service`, link);
+	if (!existsSync(link)) symlinkSync(`${units}/syncette@.service`, link);
 }
 if (action === "restart") {
 	stop();
-	const [, program] = readFileSync(`${units}/notetide@.service`, "utf8").match(/^ExecStart="(.*)" watch %f$/m);
-	const path = name.slice("notetide@".length, -".service".length).replaceAll("-", "/");
+	const [, program] = readFileSync(`${units}/syncette@.service`, "utf8").match(/^ExecStart="(.*)" watch %f$/m);
+	const path = name.slice("syncette@".length, -".service".length).replaceAll("-", "/");
 	const folder = `/${path.replaceAll(/\\x(..)/g, (_, code) => String.fromCharCode(parseInt(code, 16)))}`;
 	const log = openSync(`${process.env.XDG_CONFIG_HOME}/log`, "a");
 	const child = spawn(program, ["watch", folder], { detached: true, stdio: ["ignore", log, log] });
