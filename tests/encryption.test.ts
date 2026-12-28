@@ -1,12 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { connect, createServer } from "node:net";
 import type { AddressInfo, Server, Socket } from "node:net";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 
 import { API } from "../src/protocol.ts";
 import type { FileInfo, Version } from "../src/protocol.ts";
-import { hashOf, newKey, openContent, openPath, sealContent, sealPath } from "./crypt.ts";
+import { hashOf, newKey, openContent, openPath, prove, sealContent, sealPath } from "./crypt.ts";
 import { cleanUp, Folder, json, notetide } from "./notetide.ts";
 import { SERVER_KEY } from "./server.ts";
 import { ask, call, link, newVault, save, sleep, until, upload } from "./vault.ts";
@@ -37,7 +38,10 @@ it("has the format that the docs describe", () => {
 	// The engine's own tests have the same values, and so has `docs/encryption.md`.
 	expect(hashOf(key, "hello")).toBe("05f734d40e09af5923981a828dc65862c492f1330277bd4aa8abc3c44671925d");
 	expect(sealContent(key, "hello").toString("hex")).toBe("c49af572f9914fd905033af51d008924e98498baca");
-	expect(sealPath(key, "a.md")).toBe("deW-fFI6LuxDTfOXciEG8aMPlUEvVRUgYVZwMXc0TFbpZmT0CjOiwj32sKAQO4HFTrSPp-MEgybPYKw8");
+	const file = { id: "file", version: 1, path: sealPath(key, "a.md"), hash: hashOf(key, "hello") };
+	expect(prove(key, file)).toBe("veJ4qql587KFgLvTiD5zKzeX2Y1_XaCXIpm4yBrHL7E");
+	expect(prove(key, { ...file, version: 2, hash: null })).toBe("G842znwKXgQSaB2I9vJt5K3ODkKKONENSIbKAGNWx0A");
+	expect(file.path).toBe("deW-fFI6LuxDTfOXciEG8aMPlUEvVRUgYVZwMXc0TFbpZmT0CjOiwj32sKAQO4HFTrSPp-MEgybPYKw8");
 });
 
 describe.concurrent("what somebody else sees on this computer", () => {
@@ -164,7 +168,7 @@ describe("what the server gets to see", () => {
 		// The search works, and looks at the right things.
 		expect(found(control, sent())).toBe(true);
 		expect(found(control, stored)).toBe(true);
-		expect(found("PUT /v3/vaults/", sent())).toBe(true);
+		expect(found("PUT /v4/vaults/", sent())).toBe(true);
 		expect(found(`Bearer ${vault.token}`, sent())).toBe(true);
 		for (const word of words) expect(opened.some((text) => text.includes(word)), word).toBe(true);
 
@@ -230,6 +234,101 @@ describe.concurrent("damaged content on the server", () => {
 	});
 });
 
+describe.concurrent("a server that was taken over", () => {
+	type Alter = (type: string, result: any) => unknown;
+	const servers: ReturnType<typeof createHttpServer>[] = [];
+	afterAll(() => servers.forEach((server) => server.close()));
+
+	/** A folder that reaches the server only through something that can change the answers. */
+	async function behind(vault: Connection): Promise<{ folder: Folder; attack: (alter?: Alter) => void }> {
+		let alter: Alter | undefined;
+		const relay = createHttpServer(async (request, response) => {
+			const chunks: Buffer[] = [];
+			for await (const chunk of request) chunks.push(chunk as Buffer);
+			const body = Buffer.concat(chunks);
+			const headers = Object.fromEntries(["authorization", "checksum"].flatMap((name) => (request.headers[name] ? [[name, String(request.headers[name])]] : [])));
+			const answer = await fetch(vault.server + request.url, { method: request.method!, headers, ...(request.method !== "GET" && { body: new Uint8Array(body) }) });
+			let bytes = Buffer.from(await answer.arrayBuffer());
+			if (alter && request.url!.endsWith("/call")) {
+				bytes = Buffer.from(JSON.stringify({ result: alter((JSON.parse(String(body)) as { type: string }).type, (JSON.parse(String(bytes)) as { result: unknown }).result) }));
+			}
+			response.writeHead(answer.status, { "Content-Type": "application/json", "Content-Length": bytes.length }).end(bytes);
+		});
+		servers.push(relay);
+		await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", resolve));
+		const folder = new Folder();
+		await notetide("connect", folder.path, (await link(vault)).replace(vault.server, `http://127.0.0.1:${(relay.address() as AddressInfo).port}`), "--no-background");
+		return { folder, attack: (next) => (alter = next) };
+	}
+
+	const files = { "bank.md": "the real number\n", "other.md": "something else\n" };
+	/** Changes the entry for `bank.md`, which is the first or second in the list. */
+	const inList = (vault: Connection, change: (bank: FileInfo, other: FileInfo) => object): Alter => (type, result) => {
+		if (type !== "list") return result;
+		const find = (path: string) => (result as FileInfo[]).find((file) => openPath(vault.key, file.path) === path)!;
+		const [bank, other] = [find("bank.md"), find("other.md")];
+		return [{ ...bank, ...change(bank, other) }, other];
+	};
+
+	it.each<[string, (bank: FileInfo, other: FileInfo) => object]>([
+		["puts one note's content in place of another's", (bank, other) => ({ version: bank.version + 1, hash: other.hash })],
+		["does that with the other note's proof", (bank, other) => ({ version: other.version, hash: other.hash, proof: other.proof })],
+		["says that a note was deleted", (bank) => ({ version: bank.version + 1, hash: null })],
+		["renames a note", (bank, other) => ({ version: bank.version + 1, path: other.path })],
+		["gives a note a newer version", (bank) => ({ version: bank.version + 1 })],
+		["leaves out the proof", () => ({ proof: "" })],
+	])("changes nothing here when it %s", async (_, change) => {
+		const vault = await newVault();
+		await Folder.paired(vault, files);
+		const { folder, attack } = await behind(vault);
+		attack(inList(vault, change));
+		expect(await json(["sync", folder.path])).toMatchObject({ code: 1, error: "failed", message: expect.stringContaining("not what your devices sent") });
+		expect(folder.files()).toEqual(files);
+		expect(folder.trash()).toEqual([]);
+		attack();
+		expect(await json(["sync", folder.path])).toMatchObject({ code: 0, state: "synced" });
+	});
+
+	it("cannot bring back an old version of a note that is here", async () => {
+		const vault = await newVault();
+		const a = await Folder.paired(vault, files);
+		const old = (await list(vault)).result;
+		const { folder, attack } = await behind(vault);
+		a.write("bank.md", "the new number\n");
+		await a.sync();
+		await folder.sync();
+		expect(folder.files()).toEqual({ ...files, "bank.md": "the new number\n" });
+
+		attack((type, result) => (type === "list" ? old : result));
+		// It has a proof, because it was true once.
+		expect(await json(["sync", folder.path])).toMatchObject({ code: 1, message: expect.stringContaining("bank.md") });
+		expect(folder.files()["bank.md"]).toBe("the new number\n");
+		folder.write("bank.md", "an edit here\n");
+		expect(await json(["sync", folder.path])).toMatchObject({ code: 1, message: expect.stringContaining("bank.md") });
+		expect(folder.files()["bank.md"]).toBe("an edit here\n");
+		attack();
+		folder.write("bank.md", "an edit here\n");
+		await folder.sync();
+		await a.sync();
+		expect(a.read("bank.md")).toBe("an edit here\n");
+	});
+
+	it("cannot say that it saved something else than what was sent", async () => {
+		const vault = await newVault();
+		await Folder.paired(vault, files);
+		const old = (await list(vault)).result;
+		const { folder, attack } = await behind(vault);
+		for (const file of [...old, null]) {
+			attack((type, result) => (type === "set" ? { saved: true, file } : result));
+			folder.write("bank.md", `an edit here ${file?.id}\n`);
+			expect(await json(["sync", folder.path])).toMatchObject({ code: 1, message: expect.stringContaining("bank.md") });
+			expect(folder.files()).toEqual({ ...files, "bank.md": `an edit here ${file?.id}\n` });
+		}
+		attack();
+		expect(await json(["sync", folder.path])).toMatchObject({ code: 0 });
+	});
+});
+
 describe.concurrent("an entry in the list that cannot be read", () => {
 	const files = { "a.md": "a", "b.md": "b", "sub/c.md": "c" };
 
@@ -237,7 +336,8 @@ describe.concurrent("an entry in the list that cannot be read", () => {
 	async function spoil(vault: Connection, existing?: string): Promise<void> {
 		const before = existing ? (await ask(vault, "list")).find((file) => file.path === existing)! : undefined;
 		const change = { id: before?.id ?? randomUUID(), version: before?.version ?? 0, path: sealPath(newKey(), "evil.md"), hash: before?.hash ?? hashOf(vault.key, "a") };
-		expect((await call(vault, { type: "set", request: change })).reply).toMatchObject({ result: { saved: true } });
+		const proof = prove(vault.key, { ...change, version: change.version + 1 });
+		expect((await call(vault, { type: "set", request: { ...change, proof } })).reply).toMatchObject({ result: { saved: true } });
 	}
 
 	function changeHere(folder: Folder): Record<string, string> {

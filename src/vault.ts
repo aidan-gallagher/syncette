@@ -18,7 +18,7 @@ const SEEN_EVERY_MS = 60_000;
 /** Devices ping every 20 seconds. One that lost its network without saying so goes quiet, but its socket can stay open for minutes. */
 const ONLINE_MS = 45_000;
 
-type FileRow = { id: string; path: string; version: number; hash: string | null };
+type FileRow = { id: string; path: string; version: number; hash: string | null; proof: string };
 type VersionRow = { version: number; device: string; time: number; hash: string | null };
 
 /** One vault: the list of its files, and the devices that may open it. Callers have to check a device's token first. */
@@ -32,12 +32,12 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		// `replaced` is when the next version came, or 0 for the present one.
 		ctx.storage.sql.exec(`
 			CREATE TABLE IF NOT EXISTS files (
-				id TEXT PRIMARY KEY, path TEXT NOT NULL, version INTEGER NOT NULL, hash TEXT, deleted INTEGER NOT NULL DEFAULT 0
+				id TEXT PRIMARY KEY, path TEXT NOT NULL, version INTEGER NOT NULL, hash TEXT, proof TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
 			);
 			CREATE UNIQUE INDEX IF NOT EXISTS paths ON files (path) WHERE deleted = 0;
 			CREATE INDEX IF NOT EXISTS hashes ON files (hash);
 			CREATE TABLE IF NOT EXISTS versions (
-				id TEXT, version INTEGER, path TEXT NOT NULL, hash TEXT, device TEXT NOT NULL, time INTEGER NOT NULL, replaced INTEGER NOT NULL DEFAULT 0,
+				id TEXT, version INTEGER, path TEXT NOT NULL, hash TEXT, proof TEXT NOT NULL, device TEXT NOT NULL, time INTEGER NOT NULL, replaced INTEGER NOT NULL DEFAULT 0,
 				PRIMARY KEY (id, version)
 			) WITHOUT ROWID;
 			CREATE INDEX IF NOT EXISTS version_hashes ON versions (hash);
@@ -183,7 +183,7 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		sql.exec("UPDATE files SET path = '' WHERE deleted BETWEEN 1 AND ? AND path != ''", old);
 		sql.exec("DELETE FROM versions WHERE (replaced BETWEEN 1 AND ?) OR (hash IS NULL AND time <= ?)", old, old);
 		this.removeUnusedContents();
-		return [...sql.exec<FileRow>("SELECT id, path, version, hash FROM files")];
+		return [...sql.exec<FileRow>("SELECT id, path, version, hash, proof FROM files")];
 	}
 
 	private removeUnusedContents(): void {
@@ -205,12 +205,13 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 
 	private set(change: Change, device: string): SetReply {
 		const { sql } = this.ctx.storage;
-		const { id, hash, path: wanted, version } = change;
+		const { id, hash, path: wanted, version, proof } = change;
 		if (typeof id !== "string" || !/^[\w-]{1,64}$/.test(id)) throw new Error("Invalid file ID");
 		if (!isPath(wanted)) throw new Error("Invalid path");
 		if (hash !== null && !isHash(hash)) throw new Error("Invalid hash");
+		if (typeof proof !== "string" || !/^[\w-]{43}$/.test(proof)) throw new Error("Invalid proof");
 
-		const [current] = sql.exec<FileRow>("SELECT id, path, version, hash FROM files WHERE id = ?", id);
+		const [current] = sql.exec<FileRow>("SELECT id, path, version, hash, proof FROM files WHERE id = ?", id);
 		if (version !== (current?.version ?? 0)) return { saved: false, file: current ?? null };
 		if (hash === null && !current) return { saved: true, file: null };
 		const other = hash === null ? undefined : this.fileAt(wanted);
@@ -222,15 +223,16 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		const path = hash === null ? current!.path : wanted;
 		if (current && path === current.path && hash === current.hash) return { saved: true, file: current };
 
-		const file: FileInfo = { id, path, version: version + 1, hash };
+		const file: FileInfo = { id, path, version: version + 1, hash, proof };
 		this.ctx.storage.transactionSync(() => {
 			sql.exec(
-				`INSERT INTO files (id, path, version, hash, deleted) VALUES (?, ?, ?, ?, ?)
-				ON CONFLICT (id) DO UPDATE SET path = excluded.path, version = excluded.version, hash = excluded.hash, deleted = excluded.deleted`,
+				`INSERT INTO files (id, path, version, hash, proof, deleted) VALUES (?, ?, ?, ?, ?, ?)
+				ON CONFLICT (id) DO UPDATE SET path = excluded.path, version = excluded.version, hash = excluded.hash, proof = excluded.proof, deleted = excluded.deleted`,
 				id,
 				path,
 				file.version,
 				hash,
+				proof,
 				hash === null ? now : 0,
 			);
 			this.addVersion(file, device, now);
@@ -240,7 +242,7 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 	}
 
 	/** Adds a version, and drops the one before it if the same device made both, and an earlier one, within a short time. */
-	private addVersion({ id, path, version, hash }: FileInfo, device: string, now: number): void {
+	private addVersion({ id, path, version, hash, proof }: FileInfo, device: string, now: number): void {
 		const { sql } = this.ctx.storage;
 		const [last, earlier] = [...sql.exec<VersionRow>("SELECT version, device, time, hash FROM versions WHERE id = ? ORDER BY version DESC LIMIT 2", id)];
 		const isSoon = (before: VersionRow | undefined, time: number) => before?.device === device && time - before.time < VERSION_EVERY_MS;
@@ -250,13 +252,13 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		} else if (last) {
 			sql.exec("UPDATE versions SET replaced = ? WHERE id = ? AND version = ?", now, id, last.version);
 		}
-		sql.exec("INSERT INTO versions (id, version, path, hash, device, time) VALUES (?, ?, ?, ?, ?, ?)", id, version, path, hash, device, now);
+		sql.exec("INSERT INTO versions (id, version, path, hash, proof, device, time) VALUES (?, ?, ?, ?, ?, ?, ?)", id, version, path, hash, proof, device, now);
 	}
 
 	private versions(id: string): Version[] {
 		return [
 			...this.ctx.storage.sql.exec<Version & Record<string, SqlStorageValue>>(
-				`SELECT versions.id, path, version, hash, COALESCE(devices.name, 'A removed device') AS device, time
+				`SELECT versions.id, path, version, hash, proof, COALESCE(devices.name, 'A removed device') AS device, time
 				FROM versions LEFT JOIN devices ON devices.id = versions.device WHERE versions.id = ? ORDER BY version DESC`,
 				id,
 			),
@@ -264,7 +266,7 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 	}
 
 	private fileAt(path: string): FileInfo | undefined {
-		return [...this.ctx.storage.sql.exec<FileRow>("SELECT id, path, version, hash FROM files WHERE path = ? AND deleted = 0", path)][0];
+		return [...this.ctx.storage.sql.exec<FileRow>("SELECT id, path, version, hash, proof FROM files WHERE path = ? AND deleted = 0", path)][0];
 	}
 
 	private touch(hash: string, now: number): void {

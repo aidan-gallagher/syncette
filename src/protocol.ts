@@ -7,9 +7,11 @@ export interface FileInfo {
 	version: number;
 	/** Stands for its content, or null if the file was deleted. Devices make it with the vault's key, so it says nothing about the content. */
 	hash: string | null;
+	/** Shows other devices that one of them made this version, and not the server. */
+	proof: string;
 }
 
-/** Creates, changes, moves or deletes a file. `version` is the one this device last had, or 0 for a new file. If the server has another by now, nothing is saved. */
+/** Creates, changes, moves or deletes a file. `version` is the one this device last had, or 0 for a new file. If the server has another by now, nothing is saved. `proof` is already for the next version. */
 export type Change = FileInfo;
 
 export interface SetReply {
@@ -58,7 +60,7 @@ export type Call = { [Type in keyof Calls]: { type: Type; request?: Calls[Type][
 export type CallReply = { result: unknown } | { error: string };
 
 /** The number changes when clients can no longer talk to the server. */
-export const API = "/v3/vaults";
+export const API = "/v4/vaults";
 /** The code a WebSocket is closed with when its device is removed. */
 export const REMOVED = 4001;
 

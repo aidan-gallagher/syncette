@@ -67,7 +67,7 @@ A bug here can lose notes, so the client follows these rules:
 - **Never write half a file.** The client finishes a file elsewhere, then moves it into place in one step.
 - **Never leave the folder.** The client checks every path from the server, because the server cannot. Links do not sync, and the client does not write through them.
 - **Never overwrite a file that has the same name.** If another device made a file at the same path first, the client gives its own file a "conflict" name.
-- **Check what arrives.** The client only puts content in the folder if it decrypts and matches its hash.
+- **Check what arrives.** The client only puts content in the folder if it decrypts and matches its hash. It also checks that one of your devices made each change, and [never goes back to an older version](encryption.md#what-somebody-who-controls-the-server-can-do).
 - **Let one program sync a folder at a time.** `sync` refuses to run while `watch` has the folder.
 - **Ignore the same files on every device.** The client reads `.notetideignore` first, and makes no difference between `Private/` and `private/`. If two devices made different rules, both sets count.
 

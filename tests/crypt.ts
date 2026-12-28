@@ -54,6 +54,10 @@ export function openPath(key: Buffer, sealed: string): string {
 	return sealed && open(derive(key, "paths"), bytes.subarray(0, 12), bytes.subarray(12)).toString().replace(/\0+$/, "");
 }
 
+/** Proves that a device made this version of a file. The path is the encrypted one. */
+export const prove = (key: Buffer, { id, version, path, hash }: { id: string; version: number; path: string; hash: string | null }) =>
+	mac(derive(key, "proofs"), hash === null ? `${id}:${version}::` : `${id}:${version}:${path}:${hash}`).toString("base64url");
+
 /** Returns the secret for the pairing link, and the locked key for the server. */
 export function lock(key: Buffer, vault: string): { secret: string; locked: string } {
 	const secret = randomBytes(16);

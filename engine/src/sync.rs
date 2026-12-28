@@ -286,6 +286,7 @@ impl Syncer {
 		let mut plan = Plan::default();
 		let mut changed = Vec::new();
 		let mut forgotten = HashSet::new();
+		let mut outdated = Vec::new();
 		// Files that this device has never had, by path.
 		let new_there: HashMap<&str, &FileInfo> = remote
 			.values()
@@ -308,6 +309,11 @@ impl Syncer {
 				}
 				continue;
 			};
+			if file.version < record.version {
+				// Taking it would undo edits.
+				outdated.push(Report::Problem { path: record.path.clone(), message: "the server has an older version than this device had already".into() });
+				continue;
+			}
 			let theirs = file.hash.as_ref();
 			if theirs.is_some() && (!is_usable(&file.path) || (file.path != record.path && file.path != record.agreed_path && !can_be_here(&file.path, Some(&record.path)))) {
 				continue;
@@ -368,7 +374,7 @@ impl Syncer {
 			changed.push(Record { id, path: path.clone(), agreed_path: path.clone(), version: 0, hash: None, seen: Some(seen.clone()), sent: None });
 		}
 
-		problems.into_iter().for_each(|problem| self.tell_once(problem));
+		problems.into_iter().chain(outdated).for_each(|problem| self.tell_once(problem));
 		let (folder, crypt) = (&self.folder, self.server.crypt());
 		self.state.together(|state| {
 			for id in &forgotten {

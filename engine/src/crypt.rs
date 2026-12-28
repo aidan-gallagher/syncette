@@ -33,6 +33,7 @@ struct Keys {
 	contents: hmac::Key,
 	paths: LessSafeKey,
 	path_nonces: hmac::Key,
+	proofs: hmac::Key,
 }
 
 /// Keeps the key out of messages and logs.
@@ -58,6 +59,7 @@ impl Crypt {
 			contents: hmac_key("contents"),
 			paths: cipher(derive("paths").as_ref()),
 			path_nonces: hmac_key("path-nonces"),
+			proofs: hmac_key("proofs"),
 		}))
 	}
 
@@ -172,6 +174,15 @@ impl Crypt {
 		open().ok_or_else(|| Error::Local("Cannot decrypt the server's list of files. It is damaged, or belongs to another key".into()))
 	}
 
+	/// Proves that a device of this vault made this version of a file. Without that, the server could put one note's content in place of another's, or say that a note was deleted.
+	pub fn prove(&self, id: &str, version: u64, sealed_path: &str, hash: Option<&str>) -> String {
+		BASE64.encode(hmac::sign(&self.0.proofs, statement(id, version, sealed_path, hash).as_bytes()))
+	}
+
+	pub fn is_proven(&self, id: &str, version: u64, sealed_path: &str, hash: Option<&str>, proof: &str) -> bool {
+		BASE64.decode(proof).is_ok_and(|proof| hmac::verify(&self.0.proofs, statement(id, version, sealed_path, hash).as_bytes(), &proof).is_ok())
+	}
+
 	/// Locks the vault's key with a new secret, for one new device. Returns the secret, and the locked key.
 	pub fn lock(&self, vault: &str) -> (String, String) {
 		let secret: [u8; SECRET_BYTES] = random();
@@ -187,6 +198,11 @@ impl Crypt {
 		let key = secret_cipher(&BASE64.decode(secret).ok()?).open_in_place(nonce_of(0), Aad::from(vault), &mut key).ok()?;
 		Self::from_bytes(key)
 	}
+}
+
+/// None of these can have a colon in it. A deletion leaves out the path, which the server forgets in the end.
+fn statement(id: &str, version: u64, sealed_path: &str, hash: Option<&str>) -> String {
+	hash.map_or_else(|| format!("{id}:{version}::"), |hash| format!("{id}:{version}:{sealed_path}:{hash}"))
 }
 
 /// Whether this could be the secret from a pairing link.
@@ -302,6 +318,23 @@ mod tests {
 	}
 
 	#[test]
+	fn proves_each_part_of_a_version() {
+		let crypt = Crypt::random();
+		let proof = crypt.prove("id", 3, "path", Some("hash"));
+		assert!(crypt.is_proven("id", 3, "path", Some("hash"), &proof));
+		assert!(!crypt.is_proven("other", 3, "path", Some("hash"), &proof));
+		assert!(!crypt.is_proven("id", 4, "path", Some("hash"), &proof));
+		assert!(!crypt.is_proven("id", 3, "other", Some("hash"), &proof));
+		assert!(!crypt.is_proven("id", 3, "path", Some("other"), &proof));
+		assert!(!crypt.is_proven("id", 3, "path", None, &proof));
+		assert!(!Crypt::random().is_proven("id", 3, "path", Some("hash"), &proof));
+		for wrong in ["", "AAAA", &proof[1..]] {
+			assert!(!crypt.is_proven("id", 3, "path", Some("hash"), wrong));
+		}
+		assert!(crypt.is_proven("id", 4, "", None, &crypt.prove("id", 4, "path", None)));
+	}
+
+	#[test]
 	fn hands_the_key_to_who_has_the_secret() {
 		let crypt = Crypt::random();
 		let (secret, locked) = crypt.lock("vault");
@@ -325,8 +358,13 @@ mod tests {
 	fn keeps_its_format() {
 		let crypt = Crypt::from_bytes(&(0..32).collect::<Vec<_>>()).unwrap();
 		let (hash, sealed) = sealed(&crypt, b"hello");
-		assert_eq!([hash, hex(&sealed), crypt.seal_path("a.md")], KNOWN);
+		let path = crypt.seal_path("a.md");
+		let proofs = [crypt.prove("file", 1, &path, Some(&hash)), crypt.prove("file", 2, &path, None)];
+		assert_eq!([hash, hex(&sealed), path], KNOWN);
+		assert_eq!(proofs, KNOWN_PROOFS);
 	}
+
+	const KNOWN_PROOFS: [&str; 2] = ["veJ4qql587KFgLvTiD5zKzeX2Y1_XaCXIpm4yBrHL7E", "G842znwKXgQSaB2I9vJt5K3ODkKKONENSIbKAGNWx0A"];
 
 	const KNOWN: [&str; 3] = [
 		"05f734d40e09af5923981a828dc65862c492f1330277bd4aa8abc3c44671925d",

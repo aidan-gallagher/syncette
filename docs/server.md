@@ -52,7 +52,7 @@ To merge, a device compares three texts: its own, the server's, and the version 
 
 | What | Where |
 |---|---|
-| The list of files: ID, encrypted path, version, and the hash of the content | The vault's Durable Object |
+| The list of files: ID, encrypted path, version, the hash of the content, and a [proof](encryption.md#proofs) that a device made it | The vault's Durable Object |
 | The encrypted content of every file, stored under its hash | The R2 bucket |
 | Old versions from the last 30 days | The list in the Durable Object, the content in the bucket |
 | Devices with their names, and used pairing links | The Durable Object |
@@ -71,7 +71,7 @@ A device sends the SHA-256 of the encrypted content with each upload, and the bu
 
 | Request | What it does |
 |---|---|
-| `list` | Returns every file's ID, path, version and hash, including deleted files |
+| `list` | Returns every file's ID, path, version, hash and proof, including deleted files |
 | `set` | Creates, changes, moves or deletes a file, if the device had its latest version and no other file has the path |
 | `versions` | Returns the versions of a file that the server still has |
 | Upload, download | Sends or fetches encrypted content by its hash |

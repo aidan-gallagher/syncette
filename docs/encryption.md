@@ -31,13 +31,19 @@ Somebody who takes a stolen, unlocked device can read your notes. A copy of the 
 
 ## What somebody who controls the server can do
 
-**Somebody who controls the server** means whoever can use your Cloudflare account, or change the code that runs there. They cannot read your notes, or change the words in them without a device noticing. They can:
+**Somebody who controls the server** means whoever can use your Cloudflare account, or change the code that runs there.
 
-- delete files, or replace them with other content from the vault
-- bring back old versions of files
+They cannot read your notes. They also cannot change, swap, rename or delete the notes on your devices, because each change carries a [proof](#proofs) that one of your devices made it. A device that finds a wrong proof stops syncing and says so. If the server offers an older version than a device had already, the device leaves that file alone and says so.
+
+They can:
+
+- delete the server's copy, or stop your devices from syncing
+- hold back edits, from all devices or only from some
+- bring back a file that you deleted, because devices forget those
+- give a **new** device old versions, or leave files out, because a new device does not know what there was before
 - send a page that steals the key, if you [open a link in a browser](#the-phones-qr-code)
 
-A device moves a file that the server says was deleted to `.notetide/trash`, and keeps it there for 30 days. **A file that is replaced does not go to the trash,** because that looks like an ordinary edit from another device. So keep a backup that does not depend on the server.
+A proof only shows that somebody had the vault's key. So somebody who controls the server **and** has the key, from a lost device for example, can do everything.
 
 ## How a new device gets the key
 
@@ -122,6 +128,7 @@ Each purpose has its own key, made from the vault's key:
 | `contents` | `HMAC(vault key, "notetide/1/contents")` |
 | `paths` | `HMAC(vault key, "notetide/1/paths")` |
 | `path-nonces` | `HMAC(vault key, "notetide/1/path-nonces")` |
+| `proofs` | `HMAC(vault key, "notetide/1/proofs")` |
 
 ### Hashes
 
@@ -152,6 +159,17 @@ A path is encrypted as a whole, with `/` between folders:
 
 One path always gives the same result, so the server can see whether a path is taken. To decrypt, do the reverse, and remove the zero bytes at the end. The server sends an empty text for the path of a file that was deleted long ago.
 
+### Proofs
+
+Each version of a file has a proof, which the server stores and hands on. It is `HMAC(proofs, statement)`, written as base64url. The statement is this text, where the path is the encrypted one:
+
+| What | Statement |
+|---|---|
+| A file that exists | `<id>:<version>:<path>:<hash>` |
+| A file that was deleted | `<id>:<version>::` |
+
+A `set` request has the version that the change starts from, and the proof is for the version after that, because the server saves it under that number.
+
 ### Links
 
 To lock the vault's key for a new device:
@@ -177,11 +195,11 @@ A new client sends these requests. `src/protocol.ts` and [the server's page](ser
 
 | Request | Sends | Gets |
 |---|---|---|
-| `POST /v3/vaults` | `{code, device}`: the server's key if it has one, and the device's name | `{vault, token}` for a new vault |
-| `POST /v3/vaults/<vault>/join` | `{code, device}` | `{vault, token}`, and `locked` for a pairing link |
-| `POST /v3/vaults/<vault>/call` | `{type, request}` | `{result}` or `{error}` |
-| `PUT /v3/vaults/<vault>/files/<hash>` | The encrypted content, and its SHA-256 in hexadecimal in the header `Checksum` | `{result}` or `{error}` |
-| `GET /v3/vaults/<vault>/files/<hash>` | Nothing | The encrypted content |
+| `POST /v4/vaults` | `{code, device}`: the server's key if it has one, and the device's name | `{vault, token}` for a new vault |
+| `POST /v4/vaults/<vault>/join` | `{code, device}` | `{vault, token}`, and `locked` for a pairing link |
+| `POST /v4/vaults/<vault>/call` | `{type, request}` | `{result}` or `{error}` |
+| `PUT /v4/vaults/<vault>/files/<hash>` | The encrypted content, and its SHA-256 in hexadecimal in the header `Checksum` | `{result}` or `{error}` |
+| `GET /v4/vaults/<vault>/files/<hash>` | Nothing | The encrypted content |
 
 All but the first two need the header `Authorization: Bearer <token>`.
 
@@ -190,6 +208,9 @@ All but the first two need the header `Authorization: Bearer <token>`.
 The server cannot read paths or contents, so each client has to:
 
 - **Check every path that it decrypts.** `is_syncable` in `engine/src/rules.rs` has the rules: no empty parts, no parts that start with `.` (except the file `.notetideignore`), no `\` or zero bytes, and at most 1000 UTF-16 code units.
+- **Check the proof of every file,** in each answer and each message. If one is wrong, stop. Leaving out just that file would look as if it had been deleted.
+- **Refuse older versions** than the device had already.
+- **Check that the answer to a change is about that change:** the same ID and hash, and not an older version.
 - **Check every content against its hash,** before the content reaches the notes folder.
 - **Pick another name for its own file** if two files want one path.
 
@@ -202,3 +223,5 @@ With the vault key `00 01 02 … 1f` (32 bytes):
 | Hash of `hello` | `05f734d40e09af5923981a828dc65862c492f1330277bd4aa8abc3c44671925d` |
 | Encrypted `hello`, in hexadecimal | `c49af572f9914fd905033af51d008924e98498baca` |
 | Encrypted path `a.md` | `deW-fFI6LuxDTfOXciEG8aMPlUEvVRUgYVZwMXc0TFbpZmT0CjOiwj32sKAQO4HFTrSPp-MEgybPYKw8` |
+| Proof for ID `file`, version 1, that path and the hash of `hello` | `veJ4qql587KFgLvTiD5zKzeX2Y1_XaCXIpm4yBrHL7E` |
+| Proof that `file` was deleted in version 2 | `G842znwKXgQSaB2I9vJt5K3ODkKKONENSIbKAGNWx0A` |

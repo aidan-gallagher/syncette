@@ -16,7 +16,7 @@ use tungstenite::client::IntoClientRequest;
 use tungstenite::{HandshakeError, Message, WebSocket};
 use url::Url;
 
-use crate::server::{FileInfo, Server, crypto};
+use crate::server::{FileInfo, SealedFile, Server, crypto};
 use crate::{Error, Result};
 
 /// The code that the server closes the connection with when this device is removed.
@@ -49,7 +49,7 @@ pub enum Event {
 struct Heard {
 	#[serde(rename = "type")]
 	kind: String,
-	file: Option<FileInfo>,
+	file: Option<SealedFile>,
 }
 
 /// Stops listening when it is dropped.
@@ -173,7 +173,7 @@ fn hear(socket: &mut Socket, server: &Server, events: &Sender<Event>) -> Error {
 				if let Ok(Heard { kind, file: Some(file) }) = serde_json::from_str(&text)
 					&& kind == "file"
 				{
-					// If it cannot be read, the next sync asks for the whole list, and says what is wrong with it.
+					// If something is wrong with it, the next sync asks for the whole list, and says what it is.
 					let file = match server.readable(file) {
 						Ok(file) => file,
 						Err(error) => return offline(&error),

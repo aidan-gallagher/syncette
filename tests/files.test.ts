@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FileInfo } from "../src/protocol.ts";
 import { hashOf, sealContent, sha256 } from "./crypt.ts";
 import { startServer, withSetting } from "./server.ts";
-import { add, ask, call, download, newVault, paths, save, upload } from "./vault.ts";
+import { add, ask, call, download, newVault, paths, save, seal, upload } from "./vault.ts";
 
 describe("saving a file", () => {
 	it("needs its content first, and takes it only if it arrives in one piece", async () => {
@@ -61,10 +61,11 @@ describe("saving a file", () => {
 		const file = { id: "a", version: 0, path: "a.md", hash: null };
 		// A device that does not encrypt its paths gets nothing in.
 		for (const path of ["a.md", "", "a".repeat(79), "/".repeat(100), "a".repeat(5000), 3 as unknown as string]) {
-			expect((await call(vault, { type: "set", request: { ...file, path } })).reply).toEqual({ error: "Invalid path" });
+			expect((await call(vault, { type: "set", request: { ...file, path, proof: "" } })).reply).toEqual({ error: "Invalid path" });
 		}
 		await expect(ask(vault, "set", { ...file, id: "a/b" })).rejects.toThrow("Invalid file ID");
 		await expect(ask(vault, "set", { ...file, hash: "abc" })).rejects.toThrow("Invalid hash");
+		expect((await call(vault, { type: "set", request: { ...seal(vault.key, file), proof: "abc" } })).reply).toEqual({ error: "Invalid proof" });
 		await expect(ask(vault, "nonsense" as "list")).rejects.toThrow("Update the server");
 	});
 });

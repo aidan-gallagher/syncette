@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { inject } from "vitest";
 
 import { API, CHECKSUM } from "../src/protocol.ts";
-import type { Call, CallReply, Calls, FileInfo, SetReply } from "../src/protocol.ts";
-import { hashOf, lock, newKey, openContent, openPath, sealContent, sealPath, sha256, unlock } from "./crypt.ts";
+import type { Call, CallReply, Calls, Change, FileInfo, SetReply } from "../src/protocol.ts";
+import { hashOf, lock, newKey, openContent, openPath, prove, sealContent, sealPath, sha256, unlock } from "./crypt.ts";
 import { SERVER_KEY } from "./server.ts";
 
 /** What a device needs to reach its vault. */
@@ -40,17 +40,30 @@ export async function call(connection: Connection, call: Call): Promise<{ status
 	return { status: response.status, reply: (await response.json()) as CallReply };
 }
 
-/** Encrypts and decrypts paths, as a device does. */
-export async function ask<Type extends keyof Calls>(connection: Connection, type: Type, request?: Calls[Type]["request"]): Promise<Calls[Type]["result"]> {
-	const sealed = type === "set" ? { ...(request as FileInfo), path: sealPath(connection.key, (request as FileInfo).path) } : request;
+/** What a device does to a change before it sends it. */
+export function seal(key: Buffer, change: Unproven): Change {
+	const sealed = { ...change, path: sealPath(key, change.path) };
+	return { ...sealed, proof: prove(key, { ...sealed, version: change.version + 1 }) };
+}
+
+type Unproven = Omit<Change, "proof">;
+
+/** Encrypts and decrypts as a device does. */
+export async function ask<Type extends keyof Calls>(connection: Connection, type: Type, request?: Type extends "set" ? Unproven : Calls[Type]["request"]): Promise<Calls[Type]["result"]> {
+	const sealed = type === "set" ? seal(connection.key, request as Unproven) : request;
 	const { reply } = await call(connection, { type, request: sealed } as Call);
 	if ("error" in reply) throw new Error(reply.error);
 	return readable(connection, reply.result) as Calls[Type]["result"];
 }
 
-/** Decrypts the paths in what the server says. */
+/** Checks and decrypts every file in what the server says. */
 export function readable<T>({ key }: Connection, value: T): T {
-	return JSON.parse(JSON.stringify(value), (name, inner: unknown) => (name === "path" ? openPath(key, inner as string) : inner)) as T;
+	return JSON.parse(JSON.stringify(value), (_, inner: FileInfo | null) => {
+		if (typeof inner?.proof !== "string") return inner;
+		const { proof, ...file } = inner;
+		if (proof !== prove(key, file)) throw new Error("No device made this version");
+		return { ...file, path: openPath(key, file.path) };
+	}) as T;
 }
 
 /** Returns what goes in a pairing link. */

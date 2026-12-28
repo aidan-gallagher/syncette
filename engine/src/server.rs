@@ -18,7 +18,7 @@ use crate::report::plain;
 use crate::rules::MAX_FILE_BYTES;
 use crate::{Error, Result};
 
-const API: &str = "/v3/vaults";
+const API: &str = "/v4/vaults";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Applies to each step of a request, because a large file can take long as a whole.
 const STEP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -30,8 +30,8 @@ const MAX_ANSWER_BYTES: u64 = 10_000_000;
 /// Content is a little larger when it is encrypted.
 const MAX_SEALED_BYTES: u64 = MAX_FILE_BYTES + 100_000;
 
-/// One file in a vault. The server only knows its path in encrypted form.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// One file in a vault.
+#[derive(Debug, Clone, PartialEq)]
 pub struct FileInfo {
 	pub id: String,
 	pub path: String,
@@ -41,14 +41,26 @@ pub struct FileInfo {
 	pub hash: Option<String>,
 }
 
+/// A file as the server knows it.
+#[derive(Serialize, Deserialize)]
+pub struct SealedFile {
+	id: String,
+	/// Encrypted.
+	path: String,
+	version: u64,
+	hash: Option<String>,
+	/// See `Crypt::prove`.
+	proof: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SetReply {
+pub struct SetReply<File = FileInfo> {
 	pub saved: bool,
-	pub file: Option<FileInfo>,
+	pub file: Option<File>,
 	#[serde(default)]
 	pub needs_content: bool,
-	pub taken: Option<FileInfo>,
+	pub taken: Option<File>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -144,9 +156,13 @@ impl Server {
 		&self.access.crypt
 	}
 
-	/// Decrypts what the server says about a file.
-	pub fn readable(&self, file: FileInfo) -> Result<FileInfo> {
-		Ok(FileInfo { path: self.crypt().open_path(&file.path)?, ..file })
+	/// Decrypts what the server says about a file, and makes sure that a device said it first.
+	pub fn readable(&self, SealedFile { id, path, version, hash, proof }: SealedFile) -> Result<FileInfo> {
+		if !self.crypt().is_proven(&id, version, &path, hash.as_deref(), &proof) {
+			// Leaving out just this file would look as if it had been deleted.
+			return Err(Error::Local("The server's list of files is not what your devices sent. It is damaged, or somebody changed it".into()));
+		}
+		Ok(FileInfo { path: self.crypt().open_path(&path)?, id, version, hash })
 	}
 
 	/// The address to listen at for changes from other devices.
@@ -159,19 +175,28 @@ impl Server {
 	}
 
 	pub fn list(&self) -> Result<Vec<FileInfo>> {
-		self.call::<Vec<_>>("list", &Value::Null)?.into_iter().map(|file| self.readable(file)).collect()
+		self.call::<Vec<SealedFile>>("list", &Value::Null)?.into_iter().map(|file| self.readable(file)).collect()
 	}
 
 	pub fn set(&self, change: &FileInfo) -> Result<SetReply> {
-		let sealed = FileInfo { path: self.crypt().seal_path(&change.path), ..change.clone() };
-		let reply: SetReply = self.call("set", &json!(sealed))?;
-		let readable = |file: Option<FileInfo>| file.map(|file| self.readable(file)).transpose();
-		Ok(SetReply { file: readable(reply.file)?, taken: readable(reply.taken)?, ..reply })
+		let FileInfo { id, path, version, hash } = change.clone();
+		let path = self.crypt().seal_path(&path);
+		// The server saves it as the next version.
+		let proof = self.crypt().prove(&id, version + 1, &path, hash.as_deref());
+		let SetReply { saved, file, needs_content, taken } = self.call("set", &json!(SealedFile { id, path, version, hash, proof }))?;
+		let readable = |file: Option<SealedFile>| file.map(|file| self.readable(file)).transpose();
+		let (file, taken) = (readable(file)?, readable(taken)?);
+		let is_this = |file: &FileInfo| file.id == change.id && file.hash == change.hash && file.version >= change.version;
+		if saved && !file.as_ref().map_or(change.hash.is_none(), is_this) {
+			return Err(Error::Refused("the server's answer does not fit what was sent".into()));
+		}
+		Ok(SetReply { saved, file, needs_content, taken })
 	}
 
 	/// The versions of a file that the server still has, newest first.
 	pub fn versions(&self, id: &str) -> Result<Vec<FileInfo>> {
-		self.call::<Vec<_>>("versions", &json!(id))?.into_iter().map(|file| self.readable(file)).collect()
+		let versions = self.call::<Vec<SealedFile>>("versions", &json!(id))?;
+		versions.into_iter().filter(|file| file.id == id).map(|file| self.readable(file)).collect()
 	}
 
 	/// Makes a code for one more device, and the secret with which it can read the vault's key.
