@@ -100,7 +100,7 @@ To keep the code out of your shell's history, leave it off, and paste it when `n
 
 `remove-device` stops a device from fetching anything new, but the device keeps the key and the notes that it has.
 
-The device could also have saved the recovery code while it was still connected, because every connected device can ask for it. With that code, it can join again. **There is no way yet to change a vault's key,** other than starting a new vault. If somebody else may have a device, a link or the code, [start a new server](../README.md#update-from-a-version-before-080) in the same way as for an update.
+The device could also have saved the recovery code while it was still connected, because every connected device can ask for it. With that code, it can join again. **There is no way yet to change a vault's key,** other than starting a new vault. If somebody else may have a device, a link or the code, start afresh: delete the server's data (the stored vaults and the bucket's files), and connect your devices again as if they were new. Your notes stay in your folders.
 
 ## The format
 

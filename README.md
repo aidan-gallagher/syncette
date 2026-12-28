@@ -104,36 +104,6 @@ If you have several folders, add the folder at the end of `add-device`, `remove-
 
 **Let an AI agent edit your notes:** give the agent a folder of its own, and [sync before and after its work](docs/laptop-client.md#sharing-a-vault-with-an-ai-agent).
 
-## Update from a version before 0.8.0
-
-Servers, commands and apps before 0.8.0 do not work with this version. **Updating does not encrypt the notes that are already on the server,** so you delete the old server and start a new one.
-
-1. **Sync every device,** before anything updates the server. On each computer, check that `notetide status` says it is in sync. On the phone, press **Sync now**.
-2. **Pick one computer,** make sure that its folder has every note, and back the folder up.
-3. **Delete the old server** in the [Cloudflare dashboard](https://dash.cloudflare.com). **Deleting is final,** and the old versions on the server go too.
-   1. Open the Worker `notetide` (not `notetide-site`), and note the name of the R2 bucket in its bindings.
-   2. Delete the Worker.
-   3. Open that bucket under **R2**, empty it, then delete it.
-4. **Deploy the new server.** In the folder that you cloned, run:
-
-   ```bash
-   git pull
-   npm install
-   npm run deploy
-   ```
-
-   If your old server had a key, run this instead of the last command: `npm run key`, then `npm run deploy -- --secrets-file ~/.config/notetide/secrets.json`.
-5. **Connect that computer first, straight away.** Update the command, then connect the folder again, and save the recovery code:
-
-   ```bash
-   cargo install --path cli
-   notetide disconnect ~/notes
-   notetide connect ~/notes https://notetide.<your subdomain>.workers.dev
-   ```
-
-6. **Connect the other computers.** On each, run `git pull`, `cargo install --path cli` and `notetide disconnect ~/notes`. Then run `notetide add-device` on the first computer, and `notetide connect ~/notes '<link>'` on the other.
-7. **Connect the phone.** [Build and install the app](#android) again. In the app, press **Disconnect this phone**, then connect it with a new link from `notetide add-device`.
-
 ## More
 
 - [How the laptop client works](docs/laptop-client.md)
