@@ -20,6 +20,10 @@ class Settings(context: Context) {
 		get() = saved.getString("folder", null)
 		set(value) = saved.edit().putString("folder", value).apply()
 
+	var trigger: Trigger
+		get() = if (saved.getBoolean("unlocked", false)) Trigger.UNLOCK else Trigger.APP
+		set(value) = saved.edit().putBoolean("unlocked", value == Trigger.UNLOCK).apply()
+
 	/** The apps that notes sync for. */
 	var apps: Set<String>
 		get() = saved.getStringSet("apps", null) ?: setOf(OBSIDIAN)

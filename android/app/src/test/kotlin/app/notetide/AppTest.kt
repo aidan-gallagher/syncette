@@ -28,14 +28,14 @@ class AppTest {
 	}
 
 	private val done = mutableListOf<String>()
-	private val connection = Connection({ done += "start" }, { done += "stop" })
+	private val connection = Connection(Trigger.APP, { done += "start" }, { done += "stop" })
 
 	@Test
 	fun `connects once, and stops some time after leaving`() {
-		connection.opened()
-		connection.opened()
+		connection.opened(Trigger.APP)
+		connection.opened(Trigger.APP)
 		connection.finish()
-		connection.closed()
+		connection.closed(Trigger.APP)
 		connection.finish()
 		connection.finish()
 		assertEquals(listOf("start", "stop"), done)
@@ -46,10 +46,10 @@ class AppTest {
 
 	@Test
 	fun `connects again if the app was opened during the last sync`() {
-		connection.opened()
-		connection.closed()
+		connection.opened(Trigger.APP)
+		connection.closed(Trigger.APP)
 		connection.finish()
-		connection.opened()
+		connection.opened(Trigger.APP)
 		assertEquals(listOf("start", "stop"), done)
 		connection.ended(true)
 		assertEquals(listOf("start", "stop", "start"), done)
@@ -57,11 +57,43 @@ class AppTest {
 
 	@Test
 	fun `does not try again and again after a failure`() {
-		connection.opened()
+		connection.opened(Trigger.APP)
 		connection.ended(false)
 		assertEquals(listOf("start"), done)
-		connection.opened()
+		connection.opened(Trigger.APP)
 		assertEquals(listOf("start", "start"), done)
+	}
+
+	@Test
+	fun `only listens to what the user chose`() {
+		assertEquals(false, connection.opened(Trigger.UNLOCK))
+		assertEquals(emptyList<String>(), done)
+		connection.opened(Trigger.APP)
+		assertEquals(false, connection.closed(Trigger.UNLOCK))
+		connection.finish()
+		assertEquals(listOf("start"), done)
+	}
+
+	@Test
+	fun `stays connected if the new choice wants that too`() {
+		connection.opened(Trigger.APP)
+		connection.trigger = Trigger.UNLOCK
+		connection.opened(Trigger.UNLOCK)
+		// The app from before closes a moment later.
+		connection.closed(Trigger.APP)
+		connection.finish()
+		assertEquals(listOf("start"), done)
+	}
+
+	@Test
+	fun `disconnects if the new choice does not want to connect`() {
+		connection.trigger = Trigger.UNLOCK
+		connection.opened(Trigger.UNLOCK)
+		connection.trigger = Trigger.APP
+		connection.finish()
+		assertEquals(listOf("start", "stop"), done)
+		connection.ended(true)
+		assertEquals(listOf("start", "stop"), done)
 	}
 
 	@Test

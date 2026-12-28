@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** Android does not reliably say when another app saves a file, so the engine looks this often while that app is open. */
+/** Android does not reliably say when another app saves a file, so the engine looks this often while it is connected. */
 private const val LOOK_EVERY_MS = 3000L
 /** Obsidian saves within about two seconds after you leave it. */
 private const val FINISH_AFTER_MS = 3000L
@@ -43,23 +43,33 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 	private val worker = Executors.newSingleThreadExecutor()
 	private val main = Handler(Looper.getMainLooper())
 	private val awake = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "notetide:sync").apply { setReferenceCounted(false) }
-	private val connection = Connection(::connect, Native::stop)
+	private val connection = Connection(settings.trigger, ::connect, Native::stop)
 	private val finish = Runnable { connection.finish() }
 
 	private val mutableStatus = MutableStateFlow(Status(settings.folder, synced = saved.getLong("synced", 0).takeIf { it > 0 }, recent = readLog()))
 	val status: StateFlow<Status> = mutableStatus.asStateFlow()
 
-	/** One of the chosen apps came to the front. */
-	fun opened() {
-		if (settings.folder == null) return
+	/** One of the chosen apps came to the front, or the phone was unlocked. */
+	fun opened(by: Trigger) {
+		if (settings.folder == null || !connection.opened(by)) return
 		main.removeCallbacks(finish)
 		awake.release()
-		connection.opened()
 	}
 
-	/** None of them is in front any more. */
-	fun closed() {
-		connection.closed()
+	/** None of the apps is in front any more, or the screen is off. */
+	fun closed(by: Trigger) {
+		if (connection.closed(by)) finishSoon()
+	}
+
+	/** Disconnects, unless the new trigger wants to stay connected. */
+	fun choose(trigger: Trigger) {
+		if (trigger == connection.trigger) return
+		settings.trigger = trigger
+		connection.trigger = trigger
+		finishSoon()
+	}
+
+	private fun finishSoon() {
 		if (!connection.isRunning) return
 		// Otherwise the phone could fall asleep before the last edits are sent.
 		awake.acquire(MAX_AWAKE_MS)
@@ -90,7 +100,7 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 	/** Forgets the vault. The notes stay on the phone. */
 	fun leave() {
 		val folder = settings.folder ?: return
-		connection.closed()
+		connection.closed(connection.trigger)
 		connection.finish()
 		settings.folder = null
 		saved.edit().clear().apply()

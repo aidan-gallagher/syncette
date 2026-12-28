@@ -1,6 +1,6 @@
 # How the Android app works
 
-**In short:** a small app keeps a folder of notes on an Android phone in sync. It syncs while Obsidian is open, and when you press **Sync now**. It uses the same Rust engine as [the laptop client](laptop-client.md). [The README](../README.md#android) explains how to set it up.
+**In short:** a small app keeps a folder of notes on an Android phone in sync. It syncs while Obsidian is open or, if you prefer, whenever the phone is unlocked. It also syncs when you press **Sync now**. It uses the same Rust engine as [the laptop client](laptop-client.md). [The README](../README.md#android) explains how to set it up.
 
 The app works on a Pixel 9 and in the emulator. [What is tested](#what-is-tested) lists what is not known yet.
 
@@ -13,7 +13,9 @@ The app works on a Pixel 9 and in the emulator. [What is tested](#what-is-tested
 | Decision | Reason |
 |---|---|
 | The app only syncs. | You read and edit in Obsidian, or any other app that opens files. |
-| The app syncs while Obsidian is open. | Notes only have to be current when you use them, so the app uses no connection the rest of the time. |
+| The app syncs while Obsidian is open, unless you choose otherwise. | Notes only have to be current when you use them, so the app uses no connection the rest of the time. |
+| You can choose to sync whenever the phone is unlocked. | This needs no accessibility permission, and notes are usually current before you open them. It uses more battery. |
+| The app never stays connected while the phone is locked. | It would have to keep the phone awake, for notes that nobody is looking at. |
 | The screens are in Kotlin, and the syncing is in Rust. | Android offers its features to Kotlin. One engine means the laptop and phone merge edits in the same way. |
 | Kotlin calls Rust through a small hand-written layer, not [UniFFI](https://github.com/mozilla/uniffi-rs). | Kotlin needs only seven functions, so generating the code is not worth it. |
 | The app is not on Google Play. | Play is strict about the permissions that the app needs. |
@@ -41,6 +43,17 @@ The app uses [the server](server.md) in the same way as the laptop. On Android, 
 
 ## When it syncs
 
+You choose one of two options in the app:
+
+| Option | Connected | Needs | Costs |
+|---|---|---|---|
+| While you use Obsidian, or other apps that you choose | While one of those apps is open | The accessibility permission | The least battery |
+| Whenever the phone is unlocked | From unlocking until the screen turns off | Nothing more | More battery, and a notification that you can hide |
+
+The first option is the default. **Sync now** works with both.
+
+### While you use Obsidian
+
 _Opening Obsidian connects the app, and leaving Obsidian sends your last edits before the app disconnects._
 
 ```mermaid
@@ -66,6 +79,18 @@ Another app can show up for a moment while Android switches screens, so leaving 
 
 You choose which apps count, so another editor can take Obsidian's place.
 
+### Whenever the phone is unlocked
+
+- **When you unlock the phone,** the app connects and fetches changes. Turning on the screen is not enough, unless the phone has no lock.
+- **While the phone is unlocked,** changes go both ways, whichever app you use. The app looks for your edits every 3 seconds, as with the other option.
+- **When the screen turns off,** the app sends your last edits and disconnects, in the same way as when you leave Obsidian.
+- **When the phone restarts, or the app is updated,** the app starts again by itself. After a restart, it waits until you unlock the phone.
+- **When you stop the app** in Android's list of active apps, or with **Force stop**, it stays off until you open it.
+
+Android only lets an app keep running like this as a foreground service, which has a notification. If you do not allow the notification, or hide it, syncing goes on. The service has the type `specialUse`, because Android stops the type `dataSync` after six hours a day, and does not let it start after a restart.
+
+The accessibility service can still be on with this option, but the app then ignores what it says. You can turn it off.
+
 ## Keeping notes safe
 
 The [rules of the laptop client](laptop-client.md#keeping-notes-safe) apply on a phone too, because the engine is the same. A phone adds these:
@@ -84,9 +109,10 @@ The engine checks the server's certificate in Android's way, so certificates tha
 | Permission | What it is for | Without it |
 |---|---|---|
 | All files access | Reads and writes the notes folder | The app cannot sync |
-| Accessibility | Tells the app which app is in front | Only **Sync now** works |
+| Accessibility | Tells the app which app is in front | You can sync whenever the phone is unlocked instead |
+| Notifications | Shows that the app keeps running, if it syncs whenever the phone is unlocked | Syncing works, without the notification |
 
-The app asks Android only for the name of the app in front. It does not ask to read what is on the screen.
+With the accessibility permission, the app asks Android only for the name of the app in front. It does not ask to read what is on the screen.
 
 Android blocks the accessibility permission for apps from outside a store, until you choose **Allow restricted settings** in the app's info screen. The app explains this step.
 
@@ -107,9 +133,14 @@ The emulator ran Android 17 and Obsidian 1.16.2. The times are for the release b
 | An edit made and left with no network | Sent the next time Obsidian opens | To confirm |
 | Android ends the app, or the phone restarts | The app recovers, without being opened | To confirm |
 | Work while Obsidian is open | About 1% of one processor core, and 56 MB of memory, with 1,500 notes | To measure the battery use |
+| Unlocking the phone, if you chose to sync then | Connects, and a note changed while it was locked arrives in about 1 second | To confirm |
+| Turning the screen on without unlocking | Stays disconnected | To confirm |
+| Restarting the phone, updating the app, or Android ending it, with that choice | The app connects again, without being opened | To confirm |
+| Changing the choice while connected | Only the new choice counts | To confirm |
+| Work whenever the phone is unlocked | About 0.5% of one processor core with 1,500 notes, and none while locked | To measure the battery use |
 | Fetching 1,500 small notes | 16 seconds | To measure with a real vault |
 
-**If the app misses too many openings on a phone,** it can stay connected all the time instead, with a permanent notification. That uses more battery, but notes are already current when you open them.
+**If the app misses too many openings on a phone,** choose to sync whenever the phone is unlocked.
 
 Until a phone has confirmed these results, use the app with a test folder.
 

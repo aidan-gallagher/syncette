@@ -2,6 +2,7 @@ package app.notetide
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement.spacedBy
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,6 +31,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,9 +52,11 @@ import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import android.Manifest.permission.POST_NOTIFICATIONS
 import android.os.Build
 import android.os.Environment
 import kotlinx.coroutines.Dispatchers
@@ -183,6 +188,7 @@ fun Home(
 	access: Access,
 	settings: Settings,
 	allApps: () -> List<Choice>,
+	choose: (Trigger) -> Unit,
 	syncNow: () -> Unit,
 	openAccessibility: () -> Unit,
 	openAppInfo: () -> Unit,
@@ -195,11 +201,14 @@ fun Home(
 			delay(10_000)
 		}
 	}
+	var trigger by remember { mutableStateOf(settings.trigger) }
+	// Syncing works without it too, so the answer does not matter.
+	val askToNotify = rememberLauncherForActivityResult(RequestPermission()) {}
 	var apps by remember { mutableStateOf(settings.apps) }
 	var isChoosing by remember { mutableStateOf(false) }
 	var isLeaving by remember { mutableStateOf(false) }
 	val names = remember { allApps() }
-	val chosen = names.filter { it.id in apps }.joinToString(" or ") { it.name }.ifEmpty { "no app" }
+	val chosen = names.filter { it.id in apps }.joinToString(" or ") { it.name }.ifEmpty { "an app that you choose" }
 
 	Section(headline(status, now), isUrgent = status.failure != null) {
 		Small(shortPath(status.folder.orEmpty()))
@@ -211,11 +220,28 @@ fun Home(
 		if (!access.files) Text("Notetide may not use your files any more. Allow it in Android's settings, under All files access.", color = MaterialTheme.colorScheme.error)
 	}
 
-	Section(if (access.watching) "Syncs by itself" else "Turn on syncing by itself") {
+	Section("When to sync") {
+		Option("While I use $chosen", "Uses the least battery. Needs Android's accessibility permission.", trigger == Trigger.APP) {
+			trigger = Trigger.APP
+			choose(Trigger.APP)
+		}
+		Option("Whenever the phone is unlocked", "Notes are usually up to date before you open them. Uses more battery, and shows a notification.", trigger == Trigger.UNLOCK) {
+			trigger = Trigger.UNLOCK
+			choose(Trigger.UNLOCK)
+			if (Build.VERSION.SDK_INT >= 33) askToNotify.launch(POST_NOTIFICATIONS)
+		}
+	}
+
+	if (trigger == Trigger.UNLOCK) {
+		if (access.watching) Section("Accessibility is not needed any more") {
+			Small("You can turn off Notetide there.")
+			TextButton(openAccessibility) { Text("Open Accessibility") }
+		}
+	} else Section(if (access.watching) "Syncs by itself" else "Turn on syncing by itself") {
 		if (access.watching) {
 			Small("Your notes sync while you use $chosen, and once more after you leave.")
 		} else {
-			Small("Notetide can sync whenever you open $chosen. Android only tells it which app is open if you turn on Notetide under Accessibility. Notetide cannot read your screen.")
+			Small("Android only tells Notetide which app is open if you turn on Notetide under Accessibility. Notetide cannot read your screen.")
 			Button(openAccessibility) { Text("Open Accessibility") }
 			Small("Is it greyed out there? Try to turn it on once. Then open the app info, press the three dots at the top, and choose Allow restricted settings.")
 			TextButton(openAppInfo) { Text("Open app info") }
@@ -248,6 +274,16 @@ fun Home(
 		dismissButton = { TextButton({ isLeaving = false }) { Text("Cancel") } },
 	)
 }
+
+@Composable
+private fun Option(title: String, about: String, isChosen: Boolean, choose: () -> Unit) =
+	Row(Modifier.fillMaxWidth().selectable(isChosen, role = Role.RadioButton, onClick = choose), spacedBy(12.dp), CenterVertically) {
+		RadioButton(isChosen, null)
+		Column {
+			Text(title)
+			Small(about)
+		}
+	}
 
 @Composable
 private fun AppsDialog(all: List<Choice>, chosen: Set<String>, close: () -> Unit, choose: (Set<String>) -> Unit) = AlertDialog(

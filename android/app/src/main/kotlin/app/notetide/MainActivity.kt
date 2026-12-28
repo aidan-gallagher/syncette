@@ -42,10 +42,13 @@ class MainActivity : ComponentActivity() {
 			// Android can put an app to sleep once it is out of sight, and a first sync can take minutes.
 			if (status.isBusy) window.addFlags(FLAG_KEEP_SCREEN_ON) else window.clearFlags(FLAG_KEEP_SCREEN_ON)
 			// A link works only once.
-			LaunchedEffect(status.folder) { if (status.folder != null) link = "" }
+			LaunchedEffect(status.folder) {
+				if (status.folder != null) link = ""
+				UnlockedService.update(this@MainActivity)
+			}
 			NotetideTheme {
 				if (status.folder == null) SetUp(status, access, link, { link = it }, ::openFileAccess, { notetide.sync.pair(it, link, deviceName()) })
-				else Home(status, access, notetide.settings, ::apps, notetide.sync::syncNow, ::openAccessibility, ::openAppInfo, notetide.sync::leave)
+				else Home(status, access, notetide.settings, ::apps, ::choose, notetide.sync::syncNow, ::openAccessibility, ::openAppInfo, notetide.sync::leave)
 			}
 		}
 	}
@@ -63,6 +66,13 @@ class MainActivity : ComponentActivity() {
 	override fun onResume() {
 		super.onResume()
 		access = Access(Environment.isExternalStorageManager(), isWatching())
+		// The user can stop it in Android's list of active apps.
+		UnlockedService.update(this)
+	}
+
+	private fun choose(trigger: Trigger) {
+		notetide.sync.choose(trigger)
+		UnlockedService.update(this)
 	}
 
 	private fun isWatching(): Boolean {

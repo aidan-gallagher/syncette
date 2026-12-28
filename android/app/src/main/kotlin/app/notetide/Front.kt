@@ -22,20 +22,40 @@ class Front {
 	}
 }
 
+/** What makes notes sync by themselves. The user chooses one. */
+enum class Trigger {
+	/** One of the chosen apps is open. [WatcherService] notices that. */
+	APP,
+	/** The phone is unlocked. [UnlockedService] notices that. */
+	UNLOCK,
+}
+
 /** Decides when to stay connected. Everything here happens on one thread. */
-class Connection(private val start: () -> Unit, private val stop: () -> Unit) {
+class Connection(trigger: Trigger, private val start: () -> Unit, private val stop: () -> Unit) {
+	/** Both services can run at once, but only this one has a say. */
+	var trigger = trigger
+		set(value) {
+			field = value
+			isWanted = false
+		}
 	private var isWanted = false
 	private var isStopping = false
 	var isRunning = false
 		private set
 
-	fun opened() {
+	/** Returns whether `by` has a say. */
+	fun opened(by: Trigger): Boolean {
+		if (by != trigger) return false
 		isWanted = true
 		if (!isRunning) begin()
+		return true
 	}
 
-	fun closed() {
+	/** Returns whether `by` has a say. */
+	fun closed(by: Trigger): Boolean {
+		if (by != trigger) return false
 		isWanted = false
+		return true
 	}
 
 	/** Some time after closing, when the app should have saved. */
