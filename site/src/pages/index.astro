@@ -2,9 +2,9 @@
 import Demo from "../components/Demo.astro";
 import Page from "../layouts/Page.astro";
 
-// From simpleicons.org, which offers them under CC0. The logos still belong to their owners.
+// From simpleicons.org, which offers them under CC0, and Markor’s own code. The logos still belong to their owners.
 const files = import.meta.glob<string>("../logos/*.svg", { query: "?raw", import: "default", eager: true });
-const EDITORS = [["obsidian", "Obsidian"], ["vscodium", "VSCodium"], ["neovim", "Neovim"], ["zedindustries", "Zed"], ["gnuemacs", "Emacs"], ["sublimetext", "Sublime Text"]].filter(([file]) => files[`../logos/${file}.svg`]);
+const EDITORS = [["obsidian", "Obsidian"], ["logseq", "Logseq"], ["markor", "Markor"], ["zettlr", "Zettlr"], ["vscodium", "VSCodium"], ["neovim", "Neovim"]];
 const logo = (file: string) => files[`../logos/${file}.svg`].replace(/<title>.*?<\/title>/, "").replace("<svg", '<svg aria-hidden="true"');
 ---
 
