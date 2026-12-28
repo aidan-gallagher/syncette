@@ -1,5 +1,6 @@
 ---
 import Demo from "../components/Demo.astro";
+import Start from "../components/Start.astro";
 import Page from "../layouts/Page.astro";
 
 // From simpleicons.org, which offers them under CC0, and Markor’s own code. The logos still belong to their owners.
@@ -31,6 +32,8 @@ const logo = (file: string) => files[`../logos/${file}.svg`].replace(/<title>.*?
 			<a class="big" href="https://github.com/aidan-gallagher/syncette" aria-label="The code on GitHub" set:html={logo("github")} />
 		</div>
 	</section>
+
+	<Start />
 </Page>
 
 <style>
