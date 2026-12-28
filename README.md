@@ -38,7 +38,13 @@ The last command prints your server's address. **Connect your first folder strai
 
 ### Install
 
-The `syncette` command needs [Rust](https://rustup.rs). In the folder that you cloned, run:
+On Debian or Ubuntu (64-bit Intel or AMD), download [syncette.deb](https://github.com/aidan-gallagher/syncette/releases/latest/download/syncette.deb) and install it:
+
+```bash
+sudo apt install ./syncette.deb
+```
+
+On other Linux computers, build it from source with [Rust](https://rustup.rs). In the folder that you cloned, run:
 
 ```bash
 cargo install --path cli
@@ -64,14 +70,8 @@ This sends the files that are in the folder. From then on, the folder stays in s
 
 The app keeps a folder on your phone in sync. It needs a 64-bit phone with Android 11 or later.
 
-1. Build the app, after [installing what it needs](android/README.md#what-you-need):
-
-   ```bash
-   cd android
-   ./gradlew :app:assembleRelease
-   ```
-
-2. Install it. With the phone connected to the computer, run `adb install -r app/build/outputs/apk/release/app-release.apk`. Or send that file to the phone, and open it there.
+1. On your phone, download [syncette.apk](https://github.com/aidan-gallagher/syncette/releases/latest/download/syncette.apk).
+2. Open the file, and press **Install**. Android may first ask you to allow this. Or [build the app yourself](android/README.md#build-and-install).
 3. Open **Syncette**, press **Allow**, and allow all files access.
 4. Press **Choose**, and pick your folder. It has to be in the phone's shared storage, such as `Documents`, because Syncette cannot see Obsidian's private storage.
 5. Run `syncette add-device` on your computer, and scan the QR code with the phone's camera. Press **Open the Syncette app** on the page, then **Connect**. You can also paste the link into the app.

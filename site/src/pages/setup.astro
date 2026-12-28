@@ -46,8 +46,13 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 			<div class="panel linux">
 				<p class="lead">Start here. Your first computer sets up the encryption.</p>
 				<h3>Install it</h3>
-				<Command run={`cargo install --git ${REPOSITORY} syncette`} />
-				<p class="note">You need <a href="https://rustup.rs">Rust</a>. It takes a few minutes, because it builds Syncette on your computer.</p>
+				<p><a class="button" href={`${REPOSITORY}/releases/latest/download/syncette.deb`}>Download the .deb</a></p>
+				<p class="note">For Debian and Ubuntu, on Intel and AMD processors. In the folder that you downloaded it to, run:</p>
+				<Command run="sudo apt install ./syncette.deb" />
+				<Stuck problem="I use another Linux, or an ARM computer">
+					<p>Build it yourself. You need <a href="https://rustup.rs">Rust</a>, and it takes a few minutes.</p>
+					<Command run={`cargo install --git ${REPOSITORY} syncette`} />
+				</Stuck>
 				<h3>Connect a folder</h3>
 				<label class="field">
 					Your folder
@@ -68,7 +73,7 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 					<div>
 						<p class="lead">Connect your laptop first. You need Android 11 or later.</p>
 						<h3>Install it</h3>
-						<p><a class="button" href="/syncette.apk">Download the app</a></p>
+						<p><a class="button" href="https://github.com/aidan-gallagher/syncette/releases/latest/download/syncette.apk">Download the app</a></p>
 						<p class="note">Android warns you a few times, because Syncette isn’t in Google’s app store yet. Press <strong>Download anyway</strong>, open the file, then press <strong>Install</strong>.</p>
 						<h3>Connect it</h3>
 						<ol>

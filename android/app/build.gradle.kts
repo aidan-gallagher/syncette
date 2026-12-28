@@ -16,13 +16,23 @@ android {
 		versionCode = 5
 		versionName = "0.9.0"
 	}
+	// The key that releases are signed with. It is kept for good, and is not in the repository.
+	val keystore = providers.environmentVariable("SYNCETTE_KEYSTORE").orNull?.takeIf { it.isNotEmpty() }
+	if (keystore != null) {
+		signingConfigs.create("release") {
+			storeFile = file(keystore)
+			storePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").get()
+			keyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").get()
+			keyPassword = storePassword
+		}
+	}
 	buildTypes {
 		release {
 			isMinifyEnabled = true
 			isShrinkResources = true
 			proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro")
-			// Good enough to install it yourself. To share the app, sign it with a key that you keep for good.
-			signingConfig = signingConfigs.getByName("debug")
+			// Without that key, the debug key is good enough to install it yourself.
+			signingConfig = signingConfigs.getByName(if (keystore != null) "release" else "debug")
 		}
 	}
 	buildFeatures.compose = true

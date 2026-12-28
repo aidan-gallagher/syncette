@@ -1,0 +1,25 @@
+# Describes the Linux package, for nfpm (https://nfpm.goreleaser.com). Run it from the top of the repository, with VERSION set:
+#   nfpm package --config packaging/nfpm.yaml --packager deb --target syncette.deb
+name: syncette
+version: ${VERSION}
+arch: amd64
+section: utils
+maintainer: Syncette <noreply@github.com>
+description: Keeps a folder in sync, through your own Cloudflare server
+homepage: https://github.com/aidan-gallagher/syncette
+license: MIT
+depends:
+  # For encrypted connections.
+  - ca-certificates
+  # Runs the sync in the background.
+  - systemd
+contents:
+  # Built with musl, so it needs no libraries from the system.
+  - src: target/x86_64-unknown-linux-musl/release/syncette
+    dst: /usr/bin/syncette
+    file_info:
+      mode: 0755
+  - src: LICENSE
+    dst: /usr/share/doc/syncette/copyright
+    file_info:
+      mode: 0644

@@ -6,8 +6,7 @@
 	"scripts": {
 		"dev": "astro dev",
 		"build": "astro check && astro build",
-		"add-app": "cp ../android/app/build/outputs/apk/release/app-release.apk dist/syncette.apk",
-		"deploy": "npm run build && npm run add-app && cf deploy dist"
+		"deploy": "npm run build && cf deploy dist"
 	},
 	"dependencies": {
 		"@astrojs/check": "^0.9.12",
