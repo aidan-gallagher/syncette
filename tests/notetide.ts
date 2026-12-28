@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
 import { link } from "./vault.ts";
@@ -80,6 +81,15 @@ export class Folder {
 	}
 
 	trash = () => (this.has(".notetide/trash") ? Object.values(this.files(".notetide/trash")) : []);
+
+	/** What the program stored to reach the vault, with the key. */
+	access(): Connection {
+		const database = new DatabaseSync(this.full(".notetide/state.db"));
+		const row = database.prepare("SELECT server, vault, token, key FROM access").get() as (Omit<Connection, "key"> & { key: Uint8Array }) | undefined;
+		database.close();
+		if (!row) throw new Error("This folder is not connected");
+		return { ...row, key: Buffer.from(row.key) };
+	}
 
 	/** Returns what the program printed. */
 	sync = async () => (await notetide("sync", this.path)).stdout;

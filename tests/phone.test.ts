@@ -82,10 +82,10 @@ describe.runIf(process.env.PHONE)("on a phone's shared storage", () => {
 		const output = await phone.pair(vault);
 		expect(output).toContain("Cannot sync what?.md: this device does not allow");
 		expect(output).toMatch(/Cannot sync [Ss]ame.md: this device takes its name for the same as/);
-		expect(phone.files().map((path) => path.toLowerCase())).toEqual(["notes/a.md", "notes/b.md", "same.md", "fine.md"].sort());
+		expect(phone.files().map((path) => path.toLowerCase()).sort()).toEqual(["fine.md", "notes/a.md", "notes/b.md", "same.md"]);
 		phone.run("echo new > Notes/c.md; echo edited > notes/b.md");
-		phone.sync();
-		phone.sync();
+		// These fail, because of the files that the phone cannot hold.
+		for (let round = 0; round < 2; round++) expect(() => phone.sync()).toThrow("not in sync");
 		await laptop.sync();
 		const now = laptop.files();
 		const added = Object.keys(now).find((path) => path.toLowerCase() === "notes/c.md")!;
@@ -96,7 +96,7 @@ describe.runIf(process.env.PHONE)("on a phone's shared storage", () => {
 		laptop.move("what?.md", "what.md");
 		laptop.move("fine.md", "fine?.md");
 		await laptop.sync();
-		phone.sync();
+		expect(() => phone.sync()).toThrow("not in sync");
 		expect(phone.files()).toContain("what.md");
 		await laptop.sync();
 		expect(Object.keys(laptop.files())).toContain("fine?.md");

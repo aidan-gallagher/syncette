@@ -4,7 +4,7 @@
 
 **In scope:** the laptop client, and the Rust engine that the Android app shares with it.
 
-**Out of scope:** [the server](server.md) and [the Android app](android-app.md).
+**Out of scope:** [the server](server.md), [the format of the encryption](encryption.md) and [the Android app](android-app.md).
 
 ## Decisions
 
@@ -15,7 +15,7 @@
 | The client is always on. | An edit has to leave the laptop before you close the lid, or your phone shows old notes. |
 | The client is written in Rust. | It is one small program that needs little memory. The Android app uses the same engine. |
 | Devices merge whole versions of a file, not single letters. | Nobody types in one note on two devices at once. [The server's page](server.md#how-a-change-syncs) explains how it works. |
-| End-to-end encryption comes later. | The engine has to prove itself first. |
+| Devices [encrypt](encryption.md) files and paths before sending them. | The server only has to keep them, so it never needs to read them. |
 | The server stays in TypeScript. | Pairing, devices and file storage already work. |
 | The code stays in this repository. | The client and server have to agree on their messages, and the tests need both. |
 
@@ -54,7 +54,7 @@ Every event leads to the same sync of the whole folder, so the client has no sep
 
 The client can stop at any moment, even in a power cut. The next sync compares again and carries on.
 
-`.notetide/` in the folder holds the client's records, its access token and the trash. The records include the text of each note as last agreed, because a merge starts from that text.
+`.notetide/` in the folder holds the client's records, its access token, the vault's key and the trash. The records include the text of each note as last agreed, because a merge starts from that text.
 
 ## Keeping notes safe
 
@@ -66,13 +66,15 @@ A bug here can lose notes, so the client follows these rules:
 - **Let an edit win over a deletion.** Files that another device deleted go to `.notetide/trash` for 30 days.
 - **Do not trust a sudden loss.** If at least 10 files, and more than half of them, vanish at once, the client fetches them again instead of deleting them everywhere. To delete that many on purpose, delete them in smaller groups.
 - **Never write half a file.** The client finishes a file elsewhere, then moves it into place in one step.
-- **Never leave the folder.** Links do not sync, and the client does not write through them.
+- **Never leave the folder.** The client checks every path from the server, because the server cannot. Links do not sync, and the client does not write through them.
+- **Never overwrite a file that has the same name.** If another device made a file at the same path first, the client gives its own file a "conflict" name.
+- **Check what arrives.** The client only puts content in the folder if it decrypts and matches its hash.
 - **Let one program sync a folder at a time.** `sync` refuses to run while `watch` has the folder.
 - **Ignore the same files on every device.** The client reads `.notetideignore` first, and makes no difference between `Private/` and `private/`. If two devices made different rules, both sets count.
 
 ## The command
 
-Five commands cover everything: `connect`, `disconnect`, `add-device`, `remove-device` and `status`. [The README](../README.md#use-it) lists them.
+Six commands cover everything: `connect`, `disconnect`, `add-device`, `remove-device`, `recovery-code` and `status`. [The README](../README.md#use-it) lists them.
 
 | Decision | Reason |
 |---|---|
@@ -95,6 +97,7 @@ notetide status --json
 - **Results and errors** are both one JSON object on standard output. The exit code is 0 only if the command worked. `status` also works when a folder is not in sync, so look at its `state`.
 - **An error** has a code in `error` that stays the same between versions, a `message`, and what to do about it in `next`.
 - **Fields** can be added in later versions, but not renamed or removed.
+- **The recovery code** is not in the output of `connect --json`, because what programs print is often kept, or sent to an AI provider. For a new vault, the field `recoveryCommand` has the command that shows the code.
 - **Questions** are only for people at a terminal. Otherwise, a command that lacks something fails and says what.
 - **A server with a key** needs it in the variable `NOTETIDE_KEY`.
 
@@ -143,14 +146,7 @@ Every 10 minutes, the client also looks through the folder without being told to
 
 **Not tested yet:** a folder with thousands of notes, a laptop that really sleeps, and days of normal use.
 
-## Later: end-to-end encryption
-
-The server does not need to read notes, so most of the work is in the engine:
-
-- **The key travels in the pairing link,** after the `#`, which browsers do not send to the server.
-- **Devices move to a new, encrypted vault.** They already have every file, so nothing has to be converted.
-
-## Later: smaller things
+## Later
 
 - **A command to see and restore old versions.** The server already keeps them.
 - **Ready-made programs to download,** so that installing does not need Rust.

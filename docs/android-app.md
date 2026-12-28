@@ -37,7 +37,7 @@ flowchart LR
 
 The layer between Kotlin and Rust is in `android/native`. It can pair, leave, sync once, stay connected, sync now and stop, and the engine reports back what it does.
 
-The app uses [the server](server.md) in the same way as the laptop. On Android, the server's pairing page shows a button with a `notetide://` link, which opens the app.
+The app uses [the server](server.md) in the same way as the laptop. On Android, the server's pairing page shows a button with a `notetide://` link, which opens the app. A server that was taken over could send a page that steals the key, so you can [paste the link into the app](encryption.md#the-phones-qr-code) instead.
 
 ## When it syncs
 
@@ -70,12 +70,12 @@ You choose which apps count, so another editor can take Obsidian's place.
 
 The [rules of the laptop client](laptop-client.md#keeping-notes-safe) apply on a phone too, because the engine is the same. A phone adds these:
 
-- **Keep the records private.** Other apps can read the phone's shared storage, so the device's token and sync records are in the app's private storage. The trash stays in `.notetide/` in the notes folder.
+- **Keep the records private.** Other apps can read the phone's shared storage, so the device's token, the vault's key and the sync records are in the app's private storage. The trash stays in `.notetide/` in the notes folder.
 - **Leave out names that the phone cannot hold.** Shared storage refuses characters such as `" * : < > ? |`, and treats `Notes.md` and `notes.md` as one file. The app lists a file that it leaves out, and never treats that file as deleted.
 - **Never sync without permission.** Without all files access, Android can hide files instead of refusing them, which looks as if they were deleted. The app checks the permission before each sync.
 - **Stop at any moment.** Android can end the app without warning. The next sync compares again and carries on.
 - **Sync only once at a time.** Android's shared storage has no file locks, so the app does this itself.
-- **Back nothing up.** A backup of the app would hold the token, which gives access to your notes.
+- **Back nothing up.** A backup of the app would hold the token and the key, which give access to your notes.
 
 The engine checks the server's certificate in Android's way, so certificates that you added to the phone count too. Android also fetches the public list of revoked certificates. If it cannot, the app says that the certificate is revoked, and tries again later.
 
@@ -127,5 +127,4 @@ Google is [extending its registration rules worldwide during 2027](https://devel
 
 ## Later
 
-- **End-to-end encryption** comes with the engine, once the laptop client has it.
 - **A sync every so often in the background** could help if notes are often old when you open them.

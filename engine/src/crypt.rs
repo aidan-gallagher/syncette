@@ -15,6 +15,8 @@ use crate::{Error, Result};
 
 const KEY_BYTES: usize = 32;
 const SECRET_BYTES: usize = 16;
+/// At the end of a key in a recovery code, to notice a mistake in it.
+const CHECK_BYTES: usize = 4;
 const TAG_BYTES: usize = 16;
 /// Files are encrypted in parts, so that a large one never has to be in memory as a whole.
 const PART_BYTES: usize = 64 * 1024;
@@ -67,13 +69,17 @@ impl Crypt {
 		&self.0.vault
 	}
 
-	/// Reads the key as `text` writes it.
+	/// Reads the key as `text` writes it. Returns nothing if there is a mistake in it. The server could not tell, and files
+	/// that were sent with a wrong key would stop every other device from reading the vault.
 	pub fn from_text(text: &str) -> Option<Self> {
-		Self::from_bytes(&BASE64.decode(text).ok()?)
+		let bytes = BASE64.decode(text).ok()?;
+		Self::from_bytes(bytes.get(..KEY_BYTES)?).filter(|crypt| crypt.text() == text)
 	}
 
+	/// The key for in a recovery code.
 	pub fn text(&self) -> String {
-		BASE64.encode(self.0.vault)
+		let check = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &self.0.vault), b"notetide/1/check");
+		BASE64.encode([&self.0.vault[..], &check.as_ref()[..CHECK_BYTES]].concat())
 	}
 
 	/// The name of a content. Nobody can tell what it belongs to without the key, not even by trying contents that they know.
@@ -304,7 +310,14 @@ mod tests {
 		assert!(Crypt::unlock("other", &secret, &locked).is_none());
 		assert!(Crypt::unlock("vault", &crypt.lock("vault").0, &locked).is_none());
 		assert_eq!(Crypt::from_text(&crypt.text()).unwrap().bytes(), crypt.bytes());
-		assert!(Crypt::from_text("short").is_none());
+		let text = crypt.text();
+		for index in 0..text.len() {
+			let other = if text.as_bytes()[index] == b'A' { "B" } else { "A" };
+			assert!(Crypt::from_text(&format!("{}{other}{}", &text[..index], &text[index + 1..])).is_none());
+		}
+		for wrong in ["", "short", &text[1..], &BASE64.encode(crypt.bytes()), &format!("{text}AAAA")] {
+			assert!(Crypt::from_text(wrong).is_none(), "{wrong}");
+		}
 	}
 
 	/// Notes on servers are in this format, so it cannot change by accident. `tests/crypt.ts` has the same values, made by other code.

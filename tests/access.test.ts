@@ -1,9 +1,13 @@
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, inject, it } from "vitest";
 import { WebSocket } from "ws";
 
 import { API, REMOVED } from "../src/protocol.ts";
 import type { FileInfo } from "../src/protocol.ts";
-import { SERVER_KEY } from "./server.ts";
+import { SERVER_KEY, startServer, withSetting } from "./server.ts";
 import { add, ask, call, create, invite, join, newVault, paths, readable, save, until } from "./vault.ts";
 import type { Connection } from "./vault.ts";
 
@@ -56,6 +60,39 @@ describe("pairing", () => {
 		expect((await join(one.server, one.vault, code, "Phone", secret)).key).toEqual(one.key);
 		await expect(join(one.server, one.vault, code, "Thief")).rejects.toThrow("already used or has expired");
 		expect((await ask(one, "devices")).map(({ name }) => name)).toEqual(["First device", "Phone"]);
+	});
+});
+
+describe("the locked key of a pairing link", () => {
+	it("leaves the server's database when the link is used, or runs out", { timeout: 30_000 }, async () => {
+		const folder = mkdtempSync(joinPath(tmpdir(), "notetide-server-"));
+		const server = await startServer(SERVER_KEY, [withSetting("INVITE_MS", "3000", "auth")], folder);
+		/** How many locked keys are in all of the server's databases, or undefined if none has a table for them. */
+		const count = () => {
+			let total: number | undefined;
+			for (const path of readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((path) => path.endsWith(".sqlite"))) {
+				const database = new DatabaseSync(joinPath(folder, path), { readOnly: true });
+				if (database.prepare("SELECT 1 FROM sqlite_master WHERE name = 'locked_keys'").get()) {
+					total = (total ?? 0) + (database.prepare("SELECT COUNT(*) AS keys FROM locked_keys").get() as { keys: number }).keys;
+				}
+				database.close();
+			}
+			return total;
+		};
+		try {
+			const vault = await newVault(server.origin);
+			const { code, secret } = await invite(vault);
+			await until(() => count() === 1);
+			await join(vault.server, vault.vault, code, "Phone", secret);
+			await until(() => count() === 0);
+			// Nobody uses these, and nobody asks the server for anything meanwhile.
+			await Promise.all([invite(vault), invite(vault)]);
+			await until(() => count() === 2);
+			await until(() => count() === 0);
+		} finally {
+			await server.close();
+			rmSync(folder, { recursive: true, force: true });
+		}
 	});
 });
 

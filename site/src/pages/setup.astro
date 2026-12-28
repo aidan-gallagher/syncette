@@ -56,8 +56,9 @@ const code = await QRCode.toString(new URL("/setup/#app", Astro.site).href, { ty
 				<p>Run this in the same <code>notetide</code> folder as before:</p>
 				<Command run={"cargo install --path cli\nnotetide connect FOLDER SERVER"} />
 				<p>You should see that your folder <strong>now stays in sync</strong>. It syncs in the background, also after a restart.</p>
+				<p class="careful"><strong>Save the recovery code that it shows,</strong> in a password manager or on paper, and not in your notes. If you lose every device, only this code brings your notes back. Anyone who has it can read them. To see it again, run <code>notetide recovery-code</code>.</p>
 				<Stuck problem="It says the server already has your notes">
-					<p>Something else connected to this server first. If that was another computer of yours, run <code>notetide add-device</code> there, and paste the link that it shows. If you don’t know what it was, don’t put notes on this server.</p>
+					<p>Something else connected to this server first. If that was another computer of yours, run <code>notetide add-device</code> there, and paste the link that it shows. If you lost every device, paste your recovery code. If you don’t know what it was, don’t put notes on this server.</p>
 				</Stuck>
 			</Step>
 

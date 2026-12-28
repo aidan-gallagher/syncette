@@ -56,7 +56,7 @@ pub fn pair(place: &Place, link: &str, device: &str) -> Result<()> {
 	}
 	// Checked before the link is used up.
 	let key = match value("key") {
-		Ok(key) => KeySource::Key(Crypt::from_text(key).ok_or_else(invalid)?),
+		Ok(key) => KeySource::Key(Crypt::from_text(key).ok_or_else(|| Error::Local("There is a mistake in this recovery code. Copy the whole code again".into()))?),
 		Err(_) => KeySource::Secret(value("secret").ok().filter(|secret| is_secret(secret)).ok_or_else(invalid)?.to_owned()),
 	};
 	connect(place, || server::join(&server, vault, code, key, device))

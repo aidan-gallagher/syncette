@@ -97,7 +97,7 @@ describe("old versions", () => {
 describe("after they expire", () => {
 	let server: Awaited<ReturnType<typeof startServer>>;
 	beforeAll(async () => {
-		server = await startServer("only-for-tests-0123456789-0123456789", withSetting("KEEP_MS", "0"), withSetting("UNUSED_MS", "0"));
+		server = await startServer("only-for-tests-0123456789-0123456789", [withSetting("KEEP_MS", "0"), withSetting("UNUSED_MS", "0")]);
 	});
 	afterAll(() => server.close());
 
