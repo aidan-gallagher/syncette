@@ -69,6 +69,7 @@ A bug here can lose notes, so the client follows these rules:
 - **Never overwrite a file that has the same name.** If another device made a file at the same path first, the client gives its own file a "conflict" name.
 - **Check what arrives.** The client only puts content in the folder if it decrypts and matches its hash. It also checks that one of your devices made each change, and [never goes back to an older version](encryption.md#what-somebody-who-controls-the-server-can-do).
 - **Let one program sync a folder at a time.** `sync` refuses to run while `watch` has the folder.
+- **Never sync its own folder.** `.notetide/` holds the key. Every other file syncs, hidden or not, unless `.notetideignore` covers it.
 - **Ignore the same files on every device.** The client reads `.notetideignore` first, and makes no difference between `Private/` and `private/`. If two devices made different rules, both sets count.
 
 ## The command

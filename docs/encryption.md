@@ -43,7 +43,7 @@ They can:
 - give a **new** device old versions, or leave files out, because a new device does not know what there was before
 - send a page that steals the key, if you [open a link in a browser](#the-phones-qr-code)
 
-A proof only shows that somebody had the vault's key. So somebody who controls the server **and** has the key, from a lost device for example, can do everything.
+A proof only shows that somebody had the vault's key. So somebody who controls the server **and** has the key, from a lost device for example, can do everything. That includes running code on your devices, if a synced folder holds programs, such as Obsidian's plugins.
 
 ## How a new device gets the key
 
@@ -207,7 +207,7 @@ All but the first two need the header `Authorization: Bearer <token>`.
 
 The server cannot read paths or contents, so each client has to:
 
-- **Check every path that it decrypts.** `is_syncable` in `engine/src/rules.rs` has the rules: no empty parts, no parts that start with `.` (except the file `.notetideignore`), no `\` or zero bytes, and at most 1000 UTF-16 code units.
+- **Check every path that it decrypts.** `is_syncable` in `engine/src/rules.rs` has the rules: no empty parts, no parts that are `.`, `..` or `.notetide`, no `\` or zero bytes, and at most 1000 UTF-16 code units. Capitals make no difference for `.notetide`, and a file named like `.notetideignore` but with other capitals does not count either.
 - **Check the proof of every file,** in each answer and each message. If one is wrong, stop. Leaving out just that file would look as if it had been deleted.
 - **Refuse older versions** than the device had already.
 - **Check that the answer to a change is about that change:** the same ID and hash, and not an older version.

@@ -9,9 +9,10 @@ use std::time::Duration;
 use url::{Url, form_urlencoded};
 
 use crate::crypt::{Crypt, is_secret};
-use crate::folder::{Folder, OWN_FOLDER};
+use crate::folder::Folder;
 use crate::live::Event;
 use crate::report::Report;
+use crate::rules::OWN_FOLDER;
 use crate::server::{self, Access, Device, KeySource, Server};
 use crate::state::{Record, State};
 use crate::sync::Syncer;

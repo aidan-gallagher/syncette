@@ -99,7 +99,18 @@ If you have several folders, add the folder at the end of `add-device`, `remove-
 
 **In a script, or from an AI agent:** add `--json` to any command. [What it prints](docs/laptop-client.md#for-scripts-and-agents)
 
-**Leave files out:** list them in a file called `.notetideignore` in the folder, with the same rules as `.gitignore`. That file syncs, so it counts on every device. Hidden files, such as Obsidian's settings, never sync.
+**Leave files out:** list them in a file called `.notetideignore` in the folder, with the same rules as `.gitignore`. That file syncs, so it counts on every device. Everything else syncs, hidden files too, except Notetide's own `.notetide` folder, links, and files larger than 50 MB.
+
+Some hidden files are better left out:
+
+```gitignore
+# Which notes are open in Obsidian. It changes all the time, and differs on each device
+.obsidian/workspace*.json
+# Git repositories. Syncing one while Git uses it can damage the copies
+.git/
+# Vim's temporary files
+.*.sw?
+```
 
 **Find a lost note:** Notetide moves files that another device deleted to `.notetide/trash` in the folder, and keeps them for 30 days.
 

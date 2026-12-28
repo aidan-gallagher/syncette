@@ -11,11 +11,9 @@ use std::thread::sleep;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::crypt::Crypt;
-use crate::rules::{IGNORE_FILE, IgnoreRules, MAX_FILE_BYTES, conflict_path, is_syncable, stamp};
+use crate::rules::{IGNORE_FILE, IgnoreRules, MAX_FILE_BYTES, OWN_FOLDER, conflict_path, is_own, is_syncable, stamp};
 use crate::{Error, Result};
 
-/// Holds the trash, and files that are still being written. It is hidden, so it does not sync.
-pub const OWN_FOLDER: &str = ".notetide";
 const KEEP_TRASH: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// A file that was changed more recently may not be complete yet. It could also change again without its time changing.
 const SETTLE: Duration = Duration::from_millis(60);
@@ -150,7 +148,7 @@ impl Folder {
 			};
 			let name = entry.file_name();
 			let path = format!("{parent}{}", name.to_string_lossy());
-			if path != IGNORE_FILE && name.as_encoded_bytes().starts_with(b".") {
+			if name.to_str().is_some_and(is_own) {
 				continue;
 			}
 			// Does not follow links, which could lead out of the folder.
@@ -351,14 +349,14 @@ mod tests {
 	#[test]
 	fn finds_what_syncs() {
 		let (root, folder) = folder();
-		for path in ["a.md", "b/c.md", ".hidden", ".git/x", "b/.x", "private/n.md", IGNORE_FILE] {
+		for path in ["a.md", "b/c.md", ".hidden", ".git/x", "b/.x", "b/.notetide/state.db", "private/n.md", IGNORE_FILE] {
 			fs::create_dir_all(root.path().join(path).parent().unwrap()).unwrap();
 			fs::write(root.path().join(path), path).unwrap();
 		}
 		symlink("a.md", root.path().join("link.md")).unwrap();
 		File::create(root.path().join("large")).unwrap().set_len(MAX_FILE_BYTES + 1).unwrap();
 		let scan = folder.scan(&IgnoreRules::new("private/")).unwrap();
-		assert_eq!(scan.files.keys().collect::<Vec<_>>(), [IGNORE_FILE, "a.md", "b/c.md"]);
+		assert_eq!(scan.files.keys().collect::<Vec<_>>(), [".git/x", ".hidden", IGNORE_FILE, "a.md", "b/.x", "b/c.md"]);
 		let mut blocked: Vec<_> = scan.blocked.iter().map(|(path, _)| path.as_str()).collect();
 		blocked.sort_unstable();
 		assert_eq!(blocked, ["large", "link.md"]);

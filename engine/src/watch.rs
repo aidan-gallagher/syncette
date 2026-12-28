@@ -9,7 +9,7 @@ use notify::{ErrorKind, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::live::{Event, listen};
 use crate::report::Report;
-use crate::rules::IGNORE_FILE;
+use crate::rules::is_own;
 use crate::server::Server;
 use crate::sync::Syncer;
 use crate::{Error, Result};
@@ -144,8 +144,8 @@ fn is_reading(kind: EventKind) -> bool {
 	matches!(kind, EventKind::Access(access) if access != AccessKind::Close(AccessMode::Write))
 }
 
-/// Hidden files do not sync. Our own are among them, and they change at every sync.
+/// Our own files change at every sync.
 fn can_matter(root: &Path, path: &Path) -> bool {
 	let Ok(path) = path.strip_prefix(root) else { return false };
-	path == Path::new(IGNORE_FILE) || !path.components().any(|part| matches!(part, Component::Normal(name) if name.as_encoded_bytes().starts_with(b".")))
+	!path.components().any(|part| matches!(part, Component::Normal(name) if name.to_str().is_some_and(is_own)))
 }

@@ -147,11 +147,37 @@ describe.concurrent("syncing once", () => {
 		expect([a.has("private/note.md"), b.has("note.md")]).toEqual([true, false]);
 	});
 
-	it("leaves hidden files, links and files that are too large alone", async () => {
+	it("syncs hidden files like any others, except its own and those that the ignore file covers", async () => {
+		const files = { ".env": "a", ".git/config": "b", ".obsidian/app.json": "{}", "sub/.x/.y": "c" };
+		const vault = await newVault();
+		const a = await Folder.paired(vault, { ...files, ".notetideignore": ".cache/\n", ".cache/x": "x", "sub/.notetide/state.db": "a key" });
+		const b = await Folder.paired(vault);
+		expect(b.files()).toEqual(files);
+		expect(await paths(vault)).toEqual([...Object.keys(files), ".notetideignore"].sort());
+
+		b.write(".env", "changed");
+		b.move(".obsidian/app.json", ".obsidian/other.json");
+		b.delete(".git");
+		await syncAll(b, a);
+		const { ".cache/x": _, ...rest } = a.files();
+		expect(rest).toEqual({ ".env": "changed", ".obsidian/other.json": "{}", "sub/.x/.y": "c" });
+		expect(a.has("sub/.notetide/state.db")).toBe(true);
+	});
+
+	it("refuses a path in its own folder, however it is written", async () => {
+		const vault = await newVault();
+		const folder = await Folder.paired(vault);
+		for (const path of [".notetide/bad", ".NOTETIDE/bad", "a/.notetide/bad", ".NotetideIgnore", "a/../bad"]) await save(vault, path, "bad");
+		await save(vault, ".good", "good");
+		await folder.sync();
+		expect(folder.files()).toEqual({ ".good": "good" });
+		for (const path of [".notetide/bad", ".NOTETIDE", "a", ".NotetideIgnore", "bad"]) expect(folder.has(path)).toBe(false);
+	});
+
+	it("leaves links and files that are too large alone", async () => {
 		const vault = await newVault();
 		const folder = new Folder();
 		folder.write("a.md", "a");
-		folder.write(".obsidian/app.json", "{}");
 		folder.write("large.bin", Buffer.alloc(50_000_001));
 		symlinkSync("/etc/hostname", folder.full("link.md"));
 		const { stdout } = await notetide("connect", folder.path, await link(vault), "--no-background");
@@ -212,6 +238,10 @@ describe.concurrent("watching", () => {
 		await until(() => b!.has("other/folder/x.md") && !b!.has("new"));
 		b!.delete("other");
 		await until(() => !a!.has("other"));
+		b!.write(".hidden/x.json", "x");
+		await until(() => a!.has(".hidden/x.json"));
+		b!.write(".hidden/x.json", "y");
+		await until(() => a!.read(".hidden/x.json") === "y");
 		a!.write(".notetideignore", "ignored.md\n");
 		await until(() => b!.has(".notetideignore"));
 		b!.write("ignored.md", "x");

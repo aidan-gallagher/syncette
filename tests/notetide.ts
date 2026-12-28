@@ -73,11 +73,11 @@ export class Folder {
 
 	delete = (path: string) => rmSync(this.full(path), { recursive: true });
 
-	/** Every file but the hidden ones, with its content. Does not look in hidden folders, where the program can remove things at any time. */
+	/** Every file with its content, but not the ignore file. Does not look in the program's own folder, where it can remove things at any time. */
 	files(folder = ""): Record<string, string> {
 		const paths = (folder: string): string[] =>
 			readdirSync(this.full(folder), { withFileTypes: true })
-				.filter(({ name }) => !name.startsWith("."))
+				.filter(({ name }) => !name.startsWith(".notetide"))
 				.flatMap((entry) => (entry.isDirectory() ? paths(join(folder, entry.name)) : [join(folder, entry.name)]));
 		return Object.fromEntries(paths(folder).sort().map((path) => [path, this.read(path)]));
 	}

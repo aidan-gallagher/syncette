@@ -7,9 +7,9 @@ import { newVault, paths as serverPaths, sleep } from "./vault.ts";
 const RUNS = Number(process.env.RANDOM_RUNS ?? 2);
 const FROM = Number(process.env.RANDOM_FROM ?? 1);
 const STEPS = 40;
-const TEXT = ["a.md", "b.md", "c.txt", "d/a.md", "d/b.md", "ignored/a.md"];
+const TEXT = ["a.md", "b.md", "c.txt", "d/a.md", "d/b.md", ".h/a.md", "ignored/a.md"];
 /** Edits to these replace the whole file. */
-const WHOLE = ["a.png", "b.png", "c.json", "d/a.png", "d/b.png", "ignored/a.png"];
+const WHOLE = ["a.png", "b.png", "c.json", "d/a.png", "d/b.png", ".b", ".h/c.json", "ignored/a.png"];
 
 /** Gives the same numbers for the same seed (mulberry32). */
 function numbers(seed: number): () => number {

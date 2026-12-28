@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 
 import { cleanUp, Folder } from "./notetide.ts";
-import { link, newVault, paths } from "./vault.ts";
+import { link, newVault, paths, save } from "./vault.ts";
 import type { Connection } from "./vault.ts";
 
 // The shared storage of phones has its own rules for names. This runs the command on a connected phone or emulator:
@@ -25,7 +25,7 @@ class Phone {
 	/** Syncs. Fails if a file could not sync. */
 	sync = () => shell(PROGRAM, "sync", this.path);
 	run = (command: string) => execFileSync(ADB, ["shell", `cd ${this.path} && ${command}`], { encoding: "utf8" });
-	files = () => this.run("find . -type f -not -path './.*'").trim().split("\n").filter(Boolean).map((path) => path.slice(2)).sort();
+	files = () => this.run("find . -type f -not -path './.notetide*'").trim().split("\n").filter(Boolean).map((path) => path.slice(2)).sort();
 }
 
 describe.runIf(process.env.PHONE)("on a phone's shared storage", () => {
@@ -57,6 +57,20 @@ describe.runIf(process.env.PHONE)("on a phone's shared storage", () => {
 		await laptop.sync();
 		expect(laptop.files()).toEqual({ "a.md": "ONE\ntwo\nthree\n", "c.md": "b" });
 		expect(phone.run("cat a.md")).toBe("ONE\ntwo\nthree\n");
+	});
+
+	it("syncs hidden files, but never into the program's own", async () => {
+		const vault = await newVault();
+		const laptop = await Folder.paired(vault, { ".env": "a", ".obsidian/app.json": "{}", ".git/config": "b" });
+		for (const path of [".NoteTide/bad", ".NOTETIDEIGNORE"]) await save(vault, path, "*");
+		const phone = new Phone();
+		await phone.pair(vault);
+		expect(phone.files()).toEqual([".env", ".git/config", ".obsidian/app.json"]);
+		expect(phone.run("ls .notetide .notetideignore 2>&1 || true")).not.toMatch(/bad|^.notetideignore$/m);
+		phone.run("echo new > .obsidian/app.json; mkdir .x; echo y > .x/.y; rm .env");
+		phone.sync();
+		await laptop.sync();
+		expect(laptop.files()).toEqual({ ".git/config": "b", ".obsidian/app.json": "new\n", ".x/.y": "y\n" });
 	});
 
 	it("passes on a change of capitals, both ways", async () => {

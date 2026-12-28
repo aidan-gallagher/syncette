@@ -89,7 +89,7 @@ Devices send these over HTTP. Each device also keeps a WebSocket open, on which 
 | Contents go straight to the bucket | The Durable Object would have to hold each file in memory. |
 | Cloudflare answers the pings | They find dead connections without waking the vault's code. A device that is quiet for 45 seconds shows as offline. |
 | A removed device's connection closes with code 4001 | The client then knows not to reconnect. |
-| Devices check paths | The server only sees them encrypted. Each device makes sure that no file lands outside the vault or in a hidden folder. |
+| Devices check paths | The server only sees them encrypted. Each device makes sure that no file lands outside the vault or in Notetide's own `.notetide` folder. |
 | Devices pick new names | If a path is taken, the server refuses the change. The device then gives its own file a "conflict" name. |
 | Deleted files stay for 30 days | A device that was offline may still need them. |
 
