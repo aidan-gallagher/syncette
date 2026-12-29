@@ -9,10 +9,9 @@ import android.os.PowerManager
 
 /** Notices when the user unlocks the phone, and when the screen turns off. */
 class Unlocking(private val context: Context, private val changed: (isUnlocked: Boolean) -> Unit) : BroadcastReceiver() {
-	// Not before it is needed, because a service cannot ask for this while it is being made.
-	private val keyguard by lazy { context.getSystemService(KeyguardManager::class.java) }
+	fun isUnlocked() = context.getSystemService(PowerManager::class.java).isInteractive && !isLocked()
 
-	fun isUnlocked() = context.getSystemService(PowerManager::class.java).isInteractive && !keyguard.isKeyguardLocked
+	private fun isLocked() = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
 	fun start() {
 		context.registerReceiver(this, IntentFilter().apply {
@@ -29,7 +28,7 @@ class Unlocking(private val context: Context, private val changed: (isUnlocked: 
 			Intent.ACTION_SCREEN_OFF -> changed(false)
 			Intent.ACTION_USER_PRESENT -> changed(true)
 			// A phone without a lock says nothing about unlocking.
-			Intent.ACTION_SCREEN_ON -> if (!keyguard.isKeyguardLocked) changed(true)
+			Intent.ACTION_SCREEN_ON -> if (!isLocked()) changed(true)
 		}
 	}
 }

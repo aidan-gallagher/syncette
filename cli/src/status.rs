@@ -5,7 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use syncette_engine::{Connection, Device, Error, Place, Report, is_syncing, plain, utc, waiting};
+use jiff::Timestamp;
+use syncette_engine::{Connection, Device, Error, Place, Report, is_syncing, plain, waiting};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -155,7 +156,7 @@ impl Look {
 }
 
 fn iso(seconds: u64) -> String {
-	utc(seconds).replace(' ', "T") + "Z"
+	Timestamp::from_second(seconds as i64).unwrap_or_default().to_string()
 }
 
 /// Takes seconds since 1970.
@@ -168,4 +169,12 @@ fn ago(time: u64) -> String {
 		_ => (seconds / 86400, "day"),
 	};
 	format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
+}
+
+#[cfg(test)]
+mod tests {
+	#[test]
+	fn writes_times_for_programs() {
+		assert_eq!(super::iso(1_798_761_599), "2026-12-31T23:59:59Z");
+	}
 }

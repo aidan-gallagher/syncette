@@ -10,6 +10,7 @@ publish.workspace = true
 aws-lc-rs = { version = "1", default-features = false }
 base64 = "0.23"
 ignore = "0.4"
+jiff = { version = "1", default-features = false, features = ["std"] }
 notify = "9"
 rusqlite = { version = "0.44", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

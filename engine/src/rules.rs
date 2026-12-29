@@ -1,9 +1,9 @@
 //! Which files sync, and how files are named.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use jiff::Timestamp;
 
 /// Holds the key, the trash, and files that are still being written. It never syncs.
 pub const OWN_FOLDER: &str = ".syncette";
@@ -61,23 +61,7 @@ pub fn conflict_path(path: &str) -> String {
 
 /// The time in UTC, in a way that every system allows in file names.
 pub fn stamp() -> String {
-	utc(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())).replace(':', "")
-}
-
-/// Writes seconds since 1970 as a date and time, such as 2026-12-31 23:59:59.
-pub fn utc(seconds: u64) -> String {
-	let (days, time) = ((seconds / 86400) as i64, seconds % 86400);
-	// From "chrono-Compatible Low-Level Date Algorithms", by Howard Hinnant.
-	let shifted = days + 719_468;
-	let era = shifted.div_euclid(146_097);
-	let day_of_era = shifted.rem_euclid(146_097);
-	let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146_096) / 365;
-	let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-	let month = (5 * day_of_year + 2) / 153;
-	let day = day_of_year - (153 * month + 2) / 5 + 1;
-	let month = if month < 10 { month + 3 } else { month - 9 };
-	let year = year_of_era + era * 400 + i64::from(month <= 2);
-	format!("{year}-{month:02}-{day:02} {:02}:{:02}:{:02}", time / 3600, time / 60 % 60, time % 60)
+	Timestamp::now().strftime("%Y-%m-%d %H%M%S").to_string()
 }
 
 /// What a folder's ignore file says.
@@ -151,6 +135,8 @@ mod tests {
 		let named = ["a.b/c.txt", "a/b.md", IGNORE_FILE, "a.b/c", "a/.b", ".b.json"].map(|path| with_suffix(path, "2"));
 		assert_eq!(named, ["a.b/c 2.txt", "a/b 2.md", "syncetteignore 2.md", "a.b/c 2", "a/.b 2", ".b 2.json"]);
 		assert_ne!(conflict_path("a.md"), conflict_path("a.md"));
+		let digits_as_zero: String = stamp().chars().map(|letter| if letter.is_ascii_digit() { '0' } else { letter }).collect();
+		assert_eq!(digits_as_zero, "0000-00-00 000000");
 	}
 
 	#[test]

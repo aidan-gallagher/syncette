@@ -15,7 +15,6 @@ mod watch;
 
 pub use error::Error;
 pub use report::{Report, plain};
-pub use rules::utc;
 pub use server::Device;
 pub use vault::{Connection, Controls, Joined, Place, Vault, connect, disconnect, is_syncing, waiting};
 pub use watch::Look;
