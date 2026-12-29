@@ -1,4 +1,4 @@
-/** The same encryption as in `engine/src/crypt.rs`, made separately, so that tests can tell whether that does what `docs/encryption.md` says. */
+/** The same encryption as in `engine/src/crypt.rs`, made separately, so that a mistake in one of them shows. Change both together. */
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 
 const PART = 64 * 1024;
