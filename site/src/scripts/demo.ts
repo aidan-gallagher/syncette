@@ -156,11 +156,16 @@ class Demo {
 	private readonly flight: HTMLButtonElement;
 	private readonly back: HTMLButtonElement;
 	private readonly next: HTMLButtonElement;
+	private readonly playing: HTMLButtonElement;
+	private readonly dots: HTMLElement;
 	private saved = { text: START, version: 1 };
 	private isOnline = true;
 	private hasMerged = false;
 	/** False once the visitor has taken over. */
 	private isStory = false;
+	/** Whether the story moves on by itself. It can be paused while it does. */
+	private isAuto = false;
+	private isPaused = false;
 	/** The step that the story is at. */
 	private at = 0;
 	/** Goes up when the story moves or stops, so that an older one knows to stop. */
@@ -191,6 +196,10 @@ class Demo {
 		this.flight = find(".flight");
 		this.back = find(".back");
 		this.next = find(".next");
+		this.playing = find(".play");
+		this.dots = find(".dots");
+		// Nothing has happened yet at the first step, so it has no dot.
+		this.dots.replaceChildren(...this.steps.slice(1).map(() => document.createElement("i")));
 
 		for (const device of [this.laptop, this.phone]) {
 			const input = device.input!;
@@ -208,7 +217,10 @@ class Demo {
 			if (calm) this.show(this.at + 1);
 			else void this.tell(this.at);
 		});
-		find(".replay").addEventListener("click", () => this.play());
+		this.playing.addEventListener("click", () => {
+			if (this.isAuto) this.pause(!this.isPaused);
+			else void this.tell(this.isLast ? 0 : this.at, true);
+		});
 
 		new ResizeObserver(() => this.drawRoutes()).observe(find(".diagram"));
 		this.show(0);
@@ -217,6 +229,34 @@ class Demo {
 	get isUntouched() { return this.run === 1; }
 
 	private get isLast() { return this.at === this.steps.length - 1; }
+
+	/** Like `sleep`, but time stands still while the story is paused. */
+	private async wait(ms: number) {
+		for (let left = ms; left > 0 || this.isPaused;) {
+			const step = this.isPaused ? 50 : Math.min(left, 50);
+			await sleep(step);
+			if (!this.isPaused) left -= step;
+		}
+	}
+
+	private pause(isPaused: boolean) {
+		this.isPaused = isPaused;
+		for (const animation of this.root.querySelector(".diagram")!.getAnimations({ subtree: true })) {
+			if (isPaused) animation.pause();
+			else if (animation.playState === "paused") animation.play();
+		}
+		this.showControls();
+	}
+
+	private showControls() {
+		const state = this.isAuto && !this.isPaused ? "Pause" : this.isLast ? "Replay" : "Play";
+		this.playing.dataset.state = this.playing.ariaLabel = this.playing.title = state;
+		// These stay focusable, so that a keyboard does not lose its place at either end.
+		this.back.ariaDisabled = String(this.at === 0);
+		this.next.ariaDisabled = String(this.isLast);
+		this.dots.ariaLabel = `Step ${this.at} of ${this.steps.length - 1}`;
+		[...this.dots.children].forEach((dot, n) => (dot.className = n + 1 < this.at ? "done" : n + 1 === this.at ? "now" : ""));
+	}
 
 	private say(text: string) { this.hint.textContent = text; }
 
@@ -295,7 +335,7 @@ class Demo {
 				const hadEdits = device.receive(text, version);
 				this.hasMerged ||= hadEdits;
 				this.say(hadEdits ? `${OWNERS[device.name]} merges both edits.` : this.hasMerged ? "Every device has both edits." : "Only your devices can open it.");
-				if (hadEdits) await sleep(900);
+				if (hadEdits) await this.wait(900);
 				if (isStale()) return;
 			} else if (device.hasEdits && !device.isTyping) {
 				const { text, version } = device;
@@ -307,7 +347,7 @@ class Demo {
 				device.base = text;
 				device.version = version + 1;
 				this.say(this.isOnline ? "Cloudflare passes it on, but can’t read it." : "Cloudflare keeps it until the phone is back.");
-				await sleep(500);
+				await this.wait(500);
 				if (isStale()) return;
 				for (const other of this.devices) if (other !== device) void this.sync(other);
 			} else break;
@@ -331,7 +371,7 @@ class Demo {
 		if (way === "up") {
 			if (!this.hasMerged) this.say(`${OWNERS[device.name]} encrypts the file before it leaves.`);
 			await parcel.animate({ opacity: [0, 1], scale: [.5, 1] }, { duration: 250, easing: "ease-out" }).finished;
-			await sleep(350);
+			await this.wait(350);
 			await this.scramble(parcel, true);
 		}
 		await parcel.animate({ offsetDistance: [from, to] }, { duration: TRAVEL_MS, easing: "cubic-bezier(.5, 0, .3, 1)", fill: "forwards" }).finished;
@@ -339,7 +379,7 @@ class Demo {
 			if (this.resets === resets) this.label(this.server, parcel.textContent!.trim());
 		} else {
 			await this.scramble(parcel, false);
-			await sleep(200);
+			await this.wait(200);
 			await parcel.animate({ opacity: [1, 0], scale: [1, .5] }, { duration: 200, easing: "ease-in" }).finished;
 		}
 		parcel.remove();
@@ -353,24 +393,24 @@ class Demo {
 		const nonsense = isSealed ? scrambled() : parcel.textContent!.trim();
 		for (let count = 1; count <= NAME.length; count++) {
 			this.label(parcel, isSealed ? nonsense.slice(0, count) + NAME.slice(count) : NAME.slice(0, count) + nonsense.slice(count));
-			await sleep(SEAL_MS / NAME.length);
+			await this.wait(SEAL_MS / NAME.length);
 		}
 	}
 
 	private moveTo(at: number, isAuto = false) {
 		this.at = at;
 		this.isStory = !this.isLast;
-		// These stay focusable, so that a keyboard does not lose its place at either end.
-		this.back.ariaDisabled = String(at === 0);
-		this.next.ariaDisabled = String(this.isLast);
+		this.isAuto = isAuto && this.isStory;
+		this.showControls();
 		// A screen reader should not read out a story that nobody started.
-		this.hint.ariaLive = isAuto && this.isStory ? "off" : "polite";
+		this.hint.ariaLive = this.isAuto ? "off" : "polite";
 		this.say(this.steps[at]!.says);
 	}
 
 	/** Goes straight to how a step ends. */
 	private show(at: number) {
 		this.run++;
+		this.pause(false);
 		this.reset(this.steps[at]!);
 		this.moveTo(at);
 	}
@@ -386,21 +426,19 @@ class Demo {
 			await play?.(isOver);
 			if (isOver()) return;
 			this.say(says);
-			if (isAuto && rest) await sleep(rest);
+			if (isAuto && rest) await this.wait(rest);
 		} while (isAuto && !isOver() && !this.isLast);
 	}
 
 	/** Plays the story from the start. */
-	play() {
-		if (calm) this.show(0);
-		else void this.tell(0, true);
-	}
+	play() { void this.tell(0, true); }
 
 	/** Ends the story, wherever it had got to. */
 	private takeOver() {
 		if (!this.isStory) return;
 		this.run++;
-		this.isStory = false;
+		this.isStory = this.isAuto = false;
+		this.pause(false);
 		this.hint.ariaLive = "polite";
 		this.agent.composer!.textContent = "";
 		for (const device of this.devices) {
@@ -414,17 +452,17 @@ class Demo {
 	/** Sends what this device has, and waits until every device has it. */
 	private async send(device: Device, isOver: IsOver) {
 		void this.sync(device);
-		while (!isOver() && !this.isSettled) await sleep(100);
+		while (!isOver() && !this.isSettled) await this.wait(100);
 	}
 
 	private async ask(isOver: IsOver) {
 		const { agent } = this;
 		for (let count = 1; count <= QUESTION.length; count++) {
 			agent.composer!.textContent = QUESTION.slice(0, count);
-			await sleep(35 + Math.random() * 35);
+			await this.wait(35 + Math.random() * 35);
 			if (isOver()) return;
 		}
-		await sleep(350);
+		await this.wait(350);
 		if (isOver()) return;
 		agent.composer!.textContent = "";
 		agent.message(CHAT[0]!);
@@ -432,14 +470,14 @@ class Demo {
 
 	private async read(isOver: IsOver) {
 		this.agent.message(CHAT[1]!);
-		await sleep(800);
+		await this.wait(800);
 		if (!isOver()) this.agent.message(CHAT[2]!);
 	}
 
 	private async answer(isOver: IsOver) {
 		this.agent.message(CHAT[3]!);
 		this.agent.text = NOTES[3]!;
-		await sleep(800);
+		await this.wait(800);
 		if (!isOver()) this.agent.message(CHAT[4]!);
 	}
 
@@ -453,14 +491,14 @@ class Demo {
 		const device = this.laptop;
 		device.isTyping = true;
 		let at = device.text.indexOf(after) + after.length;
-		await sleep(400);
+		await this.wait(400);
 		for (const letter of text) {
 			if (isOver()) return;
 			device.text = device.text.slice(0, at) + letter + device.text.slice(at);
 			device.draw([], ++at);
-			await sleep(50 + Math.random() * 50);
+			await this.wait(50 + Math.random() * 50);
 		}
-		await sleep(400);
+		await this.wait(400);
 		if (isOver()) return;
 		device.isTyping = false;
 		device.draw();

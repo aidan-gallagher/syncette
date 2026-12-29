@@ -65,14 +65,17 @@
 			<button type="button" class="back" aria-label="Previous step" title="Previous step">
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>
 			</button>
+			<button type="button" class="play" aria-label="Play" title="Play" data-state="Play">
+				<svg class="on-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.500v13l10.500-6.500z"></path></svg>
+				<svg class="on-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"></path></svg>
+				<svg class="on-replay" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.500-5.800L20 8.500M20 3.500v5h-5"></path></svg>
+			</button>
 			<button type="button" class="next" aria-label="Next step" title="Next step">
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
 			</button>
-			<button type="button" class="replay" aria-label="Replay" title="Replay">
-				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.500-5.800L20 8.500M20 3.500v5h-5"></path></svg>
-			</button>
 		</div>
 		<p class="hint"></p>
+		<div class="dots" role="img"></div>
 	</div>
 </div>
 
@@ -155,8 +158,12 @@
 	.story button:hover { border-color: var(--quiet); }
 	.story svg { width: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 	.story [aria-disabled="true"] { opacity: .4; pointer-events: none; }
-	.story .replay { border-color: transparent; color: var(--quiet); }
-	.story .replay:hover { border-color: transparent; color: var(--ink); }
+	.play:not([data-state="Play"]) .on-play, .play:not([data-state="Pause"]) .on-pause, .play:not([data-state="Replay"]) .on-replay { display: none; }
+	.story .on-play { fill: currentColor; }
+	.dots { display: flex; flex: none; gap: .4rem; margin-left: auto; }
+	.dots :global(i) { width: .5rem; height: .5rem; border-radius: 1rem; background: var(--line); transition: width .3s, background .3s; }
+	.dots :global(.done) { background: var(--quiet); }
+	.dots :global(.now) { width: 1.5rem; background: var(--orange); }
 
 	@media (max-width: 60rem) {
 		.demo { padding-top: 2.5rem; }
@@ -167,7 +174,8 @@
 		.chat :global(:is(.read, .edited)) { font-size: .7rem; overflow-wrap: anywhere; }
 		.title { margin-inline: 1rem; font-size: 1.35rem; }
 		.ink, textarea { padding-inline: 1rem; }
-		.caption { flex-direction: column; align-items: start; }
+		.caption { flex-wrap: wrap; }
+		.hint { order: 1; width: 100%; }
 		.hint { min-height: 2.7em; font-size: 1.15rem; }
 	}
 
@@ -176,6 +184,9 @@
 	@media (60rem < width <= 66rem) { .laptop { --lines: 15; } }
 	@media (max-width: 27rem) { .laptop { --lines: 13; } .phone { --lines: 15; } }
 	@media (max-width: 22.4rem) { .laptop { --lines: 15; } .phone { --lines: 17; } .agent { min-height: 32rem; } }
+
+	/* Nothing plays by itself then, so there are only the arrows. */
+	@media (prefers-reduced-motion: reduce) { .play { display: none !important; } }
 
 	@media (prefers-reduced-motion: no-preference) {
 		.ink :global(mark) { animation: fade 3s ease-in forwards; }
