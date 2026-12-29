@@ -14,11 +14,34 @@ const START = "Friday\n09:12 Train to King’s Cross · K7M2QX\n11:30 Check in, 
 type Name = "laptop" | "phone" | "agent";
 const PLAN = { after: "The Alma · 48213", text: "\n14:00 Meet John at his flat" };
 const QUESTION = "Book an Italian near John’s for 7";
-const ANSWER = "Booked Trattoria Rosa in Clapham for 19:00. It’s in your London trip.";
 const DINNER = { after: "Meet John at his flat", text: "\n19:00 Dinner, Trattoria Rosa · TR552" };
+const add = (note: string, { after, text }: typeof PLAN) => note.replace(after, after + text);
+/** The note at each version of the story. The server starts with version 1. */
+const NOTES = ["", START, add(START, PLAN), add(add(START, PLAN), DINNER)];
+type Line = [from: "you" | "read" | "edited" | "reply", text: string];
+const CHAT: Line[] = [
+	["you", QUESTION],
+	["read", "Projects/London trip.md"],
+	["read", "Resources/People/John.md"],
+	["edited", "Projects/London trip.md"],
+	["reply", "Booked Trattoria Rosa in Clapham for 19:00. It’s in your London trip."],
+];
 const OWNERS = { laptop: "Your laptop", phone: "Your phone", agent: "Your agent" };
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+type IsOver = () => boolean;
+/** A step of the story: what it leaves behind, and how it gets there from the step before. */
+type Step = {
+	says: string;
+	version: number;
+	/** The device that has the next version already, but has not sent it. */
+	ahead?: Name;
+	/** How many lines of the chat are there. */
+	lines: number;
+	/** How long the story waits here when it plays by itself. */
+	rest?: number;
+	play?: (isOver: IsOver) => Promise<void>;
+};
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, calm ? 0 : ms));
 const scrambled = () => Array.from({ length: NAME.length }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join("");
 
@@ -51,17 +74,17 @@ class Device {
 	}
 	get hasEdits() { return this.text !== this.base; }
 
-	reset(text: string) {
+	reset(text: string, version: number) {
 		clearTimeout(this.pause);
 		this.text = this.base = text;
-		this.version = 1;
+		this.version = version;
 		this.isTyping = this.isBusy = false;
 		this.chat?.replaceChildren();
 		if (this.composer) this.composer.textContent = "";
 		this.draw();
 	}
 
-	message(from: "you" | "file" | "reply", text: string) {
+	message([from, text]: Line) {
 		const line = document.createElement("p");
 		line.className = from;
 		line.textContent = text;
@@ -131,14 +154,31 @@ class Demo {
 	private readonly server: HTMLElement;
 	private readonly hint: HTMLElement;
 	private readonly flight: HTMLButtonElement;
+	private readonly back: HTMLButtonElement;
+	private readonly next: HTMLButtonElement;
 	private saved = { text: START, version: 1 };
 	private isOnline = true;
 	private hasMerged = false;
+	/** False once the visitor has taken over. */
 	private isStory = false;
-	/** Goes up when the story starts or stops, so that an older one knows to stop. */
+	/** The step that the story is at. */
+	private at = 0;
+	/** Goes up when the story moves or stops, so that an older one knows to stop. */
 	private run = 0;
 	/** Goes up at each reset, so that files still on their way are dropped. */
 	private resets = 0;
+
+	/** A plan is added on the laptop, the agent acts on it, and what it did reaches every device. */
+	private readonly steps: Step[] = [
+		{ says: "Step through it, or edit either note.", version: 1, lines: 0 },
+		{ says: "Add a plan on your laptop…", version: 1, ahead: "laptop", lines: 0, play: (isOver) => this.write(PLAN, isOver) },
+		{ says: "Only your devices can open it.", version: 2, lines: 0, rest: 900, play: (isOver) => this.send(this.laptop, isOver) },
+		{ says: "Your agent has it too. So just ask.", version: 2, lines: 1, rest: 800, play: (isOver) => this.ask(isOver) },
+		{ says: "It knows where John lives, from your notes.", version: 2, lines: 3, rest: 1900, play: (isOver) => this.read(isOver) },
+		{ says: "It adds the booking to your trip.", version: 2, ahead: "agent", lines: 5, rest: 900, play: (isOver) => this.answer(isOver) },
+		{ says: "And it’s on every device.", version: 3, lines: 5, rest: 4500, play: (isOver) => this.send(this.agent, isOver) },
+		{ says: "Your turn: edit either note, or try flight mode.", version: 3, lines: 5 },
+	];
 
 	constructor(private readonly root: HTMLElement) {
 		const find = <T extends Element>(selector: string) => root.querySelector<T>(selector)!;
@@ -149,6 +189,8 @@ class Demo {
 		this.server = find(".server .parcel");
 		this.hint = find(".hint");
 		this.flight = find(".flight");
+		this.back = find(".back");
+		this.next = find(".next");
 
 		for (const device of [this.laptop, this.phone]) {
 			const input = device.input!;
@@ -160,14 +202,21 @@ class Demo {
 			this.connect(!this.isOnline);
 			this.say(this.isOnline ? "The phone is back online." : "The phone is offline. Edit both notes.");
 		});
-		find(".replay").addEventListener("click", () => void this.play());
+		this.back.addEventListener("click", () => { if (this.at > 0) this.show(this.at - 1); });
+		this.next.addEventListener("click", () => {
+			if (this.isLast) return;
+			if (calm) this.show(this.at + 1);
+			else void this.tell(this.at);
+		});
+		find(".replay").addEventListener("click", () => this.play());
 
 		new ResizeObserver(() => this.drawRoutes()).observe(find(".diagram"));
-		this.reset();
-		this.takeOver();
+		this.show(0);
 	}
 
 	get isUntouched() { return this.run === 1; }
+
+	private get isLast() { return this.at === this.steps.length - 1; }
 
 	private say(text: string) { this.hint.textContent = text; }
 
@@ -206,14 +255,20 @@ class Demo {
 		}
 	}
 
-	private reset() {
+	/** Puts everything as this step leaves it, and drops whatever was going on. */
+	private reset({ version, ahead, lines }: Step) {
 		this.resets++;
 		this.hasMerged = false;
 		for (const parcel of this.root.querySelectorAll(".diagram > .parcel")) parcel.remove();
-		this.saved = { text: START, version: 1 };
-		for (const device of this.devices) device.reset(START);
+		this.saved = { text: NOTES[version]!, version };
+		for (const device of this.devices) device.reset(this.saved.text, version);
 		this.label(this.server, scrambled());
 		this.connect(true);
+		if (ahead) {
+			this[ahead].text = NOTES[version + 1]!;
+			this[ahead].draw();
+		}
+		for (const line of CHAT.slice(0, lines)) this.agent.message(line);
 	}
 
 	private connect(isOnline: boolean) {
@@ -302,17 +357,51 @@ class Demo {
 		}
 	}
 
-	private show(isStory: boolean) {
-		this.isStory = isStory;
+	private moveTo(at: number, isAuto = false) {
+		this.at = at;
+		this.isStory = !this.isLast;
+		// These stay focusable, so that a keyboard does not lose its place at either end.
+		this.back.ariaDisabled = String(at === 0);
+		this.next.ariaDisabled = String(this.isLast);
 		// A screen reader should not read out a story that nobody started.
-		this.hint.ariaLive = isStory ? "off" : "polite";
+		this.hint.ariaLive = isAuto && this.isStory ? "off" : "polite";
+		this.say(this.steps[at]!.says);
+	}
+
+	/** Goes straight to how a step ends. */
+	private show(at: number) {
+		this.run++;
+		this.reset(this.steps[at]!);
+		this.moveTo(at);
+	}
+
+	/** Acts out the step after this one, or all of them if `isAuto`. */
+	private async tell(from: number, isAuto = false) {
+		this.show(from);
+		const { run } = this;
+		const isOver = () => this.run !== run;
+		do {
+			this.moveTo(this.at + 1, isAuto);
+			const { says, rest, play } = this.steps[this.at]!;
+			await play?.(isOver);
+			if (isOver()) return;
+			this.say(says);
+			if (isAuto && rest) await sleep(rest);
+		} while (isAuto && !isOver() && !this.isLast);
+	}
+
+	/** Plays the story from the start. */
+	play() {
+		if (calm) this.show(0);
+		else void this.tell(0, true);
 	}
 
 	/** Ends the story, wherever it had got to. */
 	private takeOver() {
-		if (this.run > 0 && !this.isStory) return;
+		if (!this.isStory) return;
 		this.run++;
-		this.show(false);
+		this.isStory = false;
+		this.hint.ariaLive = "polite";
 		this.agent.composer!.textContent = "";
 		for (const device of this.devices) {
 			device.draw();
@@ -322,20 +411,13 @@ class Demo {
 		this.say(this.isOnline ? "Your turn: edit either note, or try flight mode." : "The phone is offline. Edit both notes.");
 	}
 
-	/** A plan is added on the laptop, the agent acts on it, and what it did reaches every device. */
-	async play() {
-		const run = ++this.run;
-		const isOver = () => this.run !== run;
-		this.reset();
-		this.show(true);
-		this.say("Add a plan on your laptop…");
-		await sleep(900);
-		if (!(await this.write(PLAN, isOver))) return;
-		await this.settle(isOver);
-		await sleep(900);
-		if (isOver()) return;
+	/** Sends what this device has, and waits until every device has it. */
+	private async send(device: Device, isOver: IsOver) {
+		void this.sync(device);
+		while (!isOver() && !this.isSettled) await sleep(100);
+	}
 
-		this.say("Your agent has it too. So just ask.");
+	private async ask(isOver: IsOver) {
 		const { agent } = this;
 		for (let count = 1; count <= QUESTION.length; count++) {
 			agent.composer!.textContent = QUESTION.slice(0, count);
@@ -345,29 +427,20 @@ class Demo {
 		await sleep(350);
 		if (isOver()) return;
 		agent.composer!.textContent = "";
-		agent.message("you", QUESTION);
-		for (const file of ["Projects/London trip.md", "Resources/People/John.md"]) {
-			await sleep(800);
-			if (isOver()) return;
-			agent.message("file", file);
-		}
-		this.say("It knows where John lives, from your notes.");
-		await sleep(1900);
-		if (isOver()) return;
-		agent.message("reply", ANSWER);
-		agent.text = agent.text.replace(DINNER.after, DINNER.after + DINNER.text);
-		await sleep(900);
-		if (isOver()) return;
-		void this.sync(agent);
-		await this.settle(isOver);
-		if (isOver()) return;
-		this.say("And it’s on every device.");
-		await sleep(4500);
-		if (!isOver()) this.takeOver();
+		agent.message(CHAT[0]!);
 	}
 
-	private async settle(isOver: () => boolean) {
-		while (!isOver() && !this.isSettled) await new Promise((resolve) => setTimeout(resolve, 100));
+	private async read(isOver: IsOver) {
+		this.agent.message(CHAT[1]!);
+		await sleep(800);
+		if (!isOver()) this.agent.message(CHAT[2]!);
+	}
+
+	private async answer(isOver: IsOver) {
+		this.agent.message(CHAT[3]!);
+		this.agent.text = NOTES[3]!;
+		await sleep(800);
+		if (!isOver()) this.agent.message(CHAT[4]!);
 	}
 
 	/** Whether every device that can reach the server has what it has. */
@@ -375,23 +448,22 @@ class Demo {
 		return this.devices.every((device) => !device.isBusy && (!this.reaches(device) || (!device.hasEdits && device.version === this.saved.version)));
 	}
 
-	/** Types on the laptop. False if the visitor took over. */
-	private async write({ after, text }: typeof PLAN, isOver: () => boolean) {
+	/** Types on the laptop. */
+	private async write({ after, text }: typeof PLAN, isOver: IsOver) {
 		const device = this.laptop;
 		device.isTyping = true;
 		let at = device.text.indexOf(after) + after.length;
+		await sleep(400);
 		for (const letter of text) {
-			if (isOver()) return false;
+			if (isOver()) return;
 			device.text = device.text.slice(0, at) + letter + device.text.slice(at);
 			device.draw([], ++at);
 			await sleep(50 + Math.random() * 50);
 		}
 		await sleep(400);
-		if (isOver()) return false;
+		if (isOver()) return;
 		device.isTyping = false;
 		device.draw();
-		void this.sync(device);
-		return true;
 	}
 }
 
@@ -401,7 +473,7 @@ for (const root of document.querySelectorAll<HTMLElement>("[data-demo]")) {
 	const observer = new IntersectionObserver(([entry]) => {
 		if (!entry!.isIntersecting) return;
 		observer.disconnect();
-		if (demo.isUntouched) void demo.play();
+		if (demo.isUntouched) demo.play();
 	}, { threshold: .4 });
 	observer.observe(root);
 }

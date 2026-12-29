@@ -61,10 +61,18 @@
 	</div>
 
 	<div class="caption inside">
-		<p class="hint"></p>
 		<div class="story">
-			<button type="button" class="replay">Replay</button>
+			<button type="button" class="back" aria-label="Previous step" title="Previous step">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>
+			</button>
+			<button type="button" class="next" aria-label="Next step" title="Next step">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+			</button>
+			<button type="button" class="replay" aria-label="Replay" title="Replay">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.500-5.800L20 8.500M20 3.500v5h-5"></path></svg>
+			</button>
 		</div>
+		<p class="hint"></p>
 	</div>
 </div>
 
@@ -104,8 +112,10 @@
 	.chat :global(p) { max-width: 92%; margin: 0; }
 	.chat :global(.you) { align-self: end; padding: .5rem .8rem; border-radius: 1rem 1rem .25rem 1rem; background: #35302b; }
 	.chat :global(.reply) { padding: .3rem .2rem; }
-	.chat :global(.file) { padding: 0 .2rem; color: var(--quiet); font-size: .82rem; }
-	.chat :global(.file)::before { content: "Read "; color: var(--faint); }
+	.chat :global(:is(.read, .edited)) { padding: 0 .2rem; color: var(--quiet); font-size: .82rem; }
+	.chat :global(:is(.read, .edited))::before { color: var(--faint); }
+	.chat :global(.read)::before { content: "Read "; }
+	.chat :global(.edited)::before { content: "Edited "; }
 	.box { min-height: 2.4rem; margin-top: .6rem; padding: .5rem .8rem; border: 1px solid var(--line); border-radius: 1.2rem; }
 	.composer:empty::before { content: "Message your agent"; color: var(--faint); }
 
@@ -138,11 +148,15 @@
 	.shackle { fill: none; stroke: currentColor; stroke-width: 1.800; transform-origin: 11px 7px; transform: rotate(35deg); transition: transform .3s; }
 	.parcel.sealed .shackle { fill: none; transform: none; }
 
-	.caption { display: flex; align-items: center; justify-content: space-between; gap: .75rem 2rem; margin-top: 2rem; }
+	.caption { display: flex; align-items: center; gap: .75rem 1.25rem; margin-top: 2rem; }
 	.hint { min-height: 1.4em; margin: 0; font: 600 1.3rem/1.35 var(--title); }
-	.story { display: flex; flex: none; flex-wrap: wrap; gap: .25rem; }
-	.story button { padding: .45rem .9rem; border: 0; border-radius: 2rem; background: none; color: var(--quiet); font-weight: 600; line-height: 1.3; }
-	.story button:hover { color: var(--ink); }
+	.story { display: flex; flex: none; gap: .5rem; }
+	.story button { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: none; color: var(--ink); }
+	.story button:hover { border-color: var(--quiet); }
+	.story svg { width: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+	.story [aria-disabled="true"] { opacity: .4; pointer-events: none; }
+	.story .replay { border-color: transparent; color: var(--quiet); }
+	.story .replay:hover { border-color: transparent; color: var(--ink); }
 
 	@media (max-width: 60rem) {
 		.demo { padding-top: 2.5rem; }
@@ -150,15 +164,18 @@
 		.laptop { width: min(100%, 32rem); grid-template-columns: 7rem minmax(0, 1fr); }
 		.phone, .agent { width: min(100%, 17rem); }
 		.agent { align-self: stretch; margin: 0; padding: .6rem; font-size: .8rem; }
-		.chat { min-height: 21rem; }
-		.chat :global(.file) { font-size: .7rem; overflow-wrap: anywhere; }
+		.chat :global(:is(.read, .edited)) { font-size: .7rem; overflow-wrap: anywhere; }
 		.title { margin-inline: 1rem; font-size: 1.35rem; }
 		.ink, textarea { padding-inline: 1rem; }
 		.caption { flex-direction: column; align-items: start; }
 		.hint { min-height: 2.7em; font-size: 1.15rem; }
-		.story { margin-left: -.7rem; gap: 0; }
-		.story button { padding-inline: .7rem; font-size: .95rem; }
 	}
+
+	/* Narrow notes wrap onto more lines. This leaves room for all of them, and for the whole chat, so that nothing below moves. */
+	textarea { min-height: calc(var(--lines, 0) * 1lh + 1.25rem); }
+	@media (60rem < width <= 66rem) { .laptop { --lines: 15; } }
+	@media (max-width: 27rem) { .laptop { --lines: 13; } .phone { --lines: 15; } }
+	@media (max-width: 22.4rem) { .laptop { --lines: 15; } .phone { --lines: 17; } .agent { min-height: 32rem; } }
 
 	@media (prefers-reduced-motion: no-preference) {
 		.ink :global(mark) { animation: fade 3s ease-in forwards; }

@@ -2,7 +2,7 @@
 
 # Syncette
 
-**Keep a folder in sync, through a server you own.** Syncette works with [Obsidian](https://obsidian.md), and with any other app that saves ordinary files.
+**Keep a folder in sync, through your own server.** Syncette works with [Obsidian](https://obsidian.md), and with any other app that saves ordinary files.
 
 - **Quick:** a file that you save on one device reaches the others in a second or two.
 - **Works offline:** edit the same file on two devices, and Syncette merges both edits when you're back online.

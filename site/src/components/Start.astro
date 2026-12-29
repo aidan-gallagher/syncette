@@ -5,19 +5,19 @@ const logo = (name: string) => files[`../logos/${name}.svg`].replace(/<title>.*?
 /** The newest release on GitHub. */
 const DOWNLOADS = "https://github.com/aidan-gallagher/syncette/releases/latest/download";
 
-interface Option { name: string; about: string; logo: string; label: string; link: string; newTab?: boolean }
+interface Option { name: string; about?: string; logo: string; label: string; link: string; newTab?: boolean }
 const SECTIONS: { title: string; options: Option[] }[] = [
 	{
-		title: "Set up your server",
+		title: "Start your server",
 		options: [
-			{ name: "Cloudflare", about: "In your own account", logo: logo("cloudflare"), label: "Deploy to Cloudflare", link: "https://deploy.workers.cloudflare.com/?url=https://github.com/aidan-gallagher/syncette", newTab: true },
+			{ name: "Cloudflare", about: "Runs in your own account. No machine to look after.", logo: logo("cloudflare"), label: "Deploy to Cloudflare", link: "https://deploy.workers.cloudflare.com/?url=https://github.com/aidan-gallagher/syncette", newTab: true },
 		],
 	},
 	{
-		title: "Set up your devices",
+		title: "Connect your devices",
 		options: [
-			{ name: "Debian and Ubuntu", about: "Linux", logo: logo("debian"), label: "Download .deb", link: `${DOWNLOADS}/syncette.deb` },
-			{ name: "Android", about: "11 or later", logo: logo("android"), label: "Download .apk", link: `${DOWNLOADS}/syncette.apk` },
+			{ name: "Debian / Ubuntu", logo: logo("debian"), label: "Download .deb", link: `${DOWNLOADS}/syncette.deb` },
+			{ name: "Android", logo: logo("android"), label: "Download .apk", link: `${DOWNLOADS}/syncette.apk` },
 		],
 	},
 ];
@@ -31,7 +31,7 @@ const SECTIONS: { title: string; options: Option[] }[] = [
 				{options.map(({ name, about, logo, label, link, newTab }) => (
 					<div class="card">
 						<div class="logo" set:html={logo} />
-						<div class="name"><h3>{name}</h3><p>{about}</p></div>
+						<div class="name"><h3>{name}</h3>{about && <p>{about}</p>}</div>
 						<a class="button" href={link} target={newTab ? "_blank" : undefined} rel="noopener">{label}</a>
 					</div>
 				))}
