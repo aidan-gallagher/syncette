@@ -25,7 +25,7 @@ const CHAT: Line[] = [
 	["read", "Projects/London trip.md", "Reading files…"],
 	["read", "Resources/People/John.md", "Reading files…"],
 	["edited", "Projects/London trip.md", "Updating trip…"],
-	["reply", "Booked Trattoria Rosa in Clapham for 19:00. It’s in your London trip.", "Dinner booked"],
+	["reply", "Booked Trattoria Rosa in Clapham for 19:00.", "Dinner booked"],
 ];
 const OWNERS = { laptop: "Your laptop", phone: "Your phone", agent: "Your AI agent’s VM" };
 
@@ -50,8 +50,14 @@ const scrambled = () => Array.from({ length: NAME.length }, () => LETTERS[Math.f
 function append(chat: HTMLElement, [from, text]: Line) {
 	const line = document.createElement("p");
 	line.className = from;
-	line.textContent = text;
-	if (from === "you" || from === "reply") return chat.append(line);
+	if (from === "you" || from === "reply") {
+		line.textContent = text;
+		return chat.append(line);
+	}
+	const folder = document.createElement("span");
+	folder.className = "folder";
+	folder.textContent = text.slice(0, text.lastIndexOf("/") + 1);
+	line.append(folder, text.slice(folder.textContent.length));
 	let card = chat.querySelector(".card");
 	if (!card) {
 		card = document.createElement("div");

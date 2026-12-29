@@ -85,15 +85,17 @@
 
 <style>
 	.demo { position: relative; isolation: isolate; overflow-x: clip; padding-top: 3.25rem; }
-	.demo::before { content: ""; position: absolute; inset: -14rem 0; z-index: -2; background: radial-gradient(min(44rem, 50%) 24rem at 58% 42%, #ff7a1a38, transparent); pointer-events: none; }
+	.demo::before { content: ""; position: absolute; inset: -14rem 0; z-index: -2; background: radial-gradient(min(44rem, 50%) 24rem at 50% 42%, #ff7a1a38, transparent); pointer-events: none; }
 
-	.diagram { position: relative; display: grid; grid-template: "laptop server phone" auto "laptop agent phone" 1fr / minmax(0, 1fr) 20.5rem 16rem; row-gap: 4.75rem; }
+	.diagram { position: relative; display: grid; grid-template: "server server server" auto "laptop agent phone" auto / minmax(0, 1fr) 20.5rem 16rem; row-gap: 3.5rem; }
 	.routes { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; overflow: visible; }
 	.route { fill: none; stroke: #8a4a1c; stroke-width: 2; stroke-linecap: round; transition: opacity .3s; }
 	.offline .to-phone { stroke-dasharray: 1 9; opacity: .7; }
 
 	.device { --edge: #48403a; position: relative; border: 1px solid #2a2521; background: #141210; box-shadow: 0 0 0 7px #000, 0 0 0 8px var(--edge); transition: box-shadow .2s; }
-	.laptop { margin-bottom: 1.4rem; border-radius: 14px; }
+	/* Each keeps its own shape, and they all stand on the same line. */
+	.laptop, .phone { align-self: end; margin-bottom: 1.4rem; }
+	.laptop { border-radius: 14px; }
 	.laptop::after { content: ""; position: absolute; inset: calc(100% + 8px) -.9rem auto; height: .85rem; border-radius: 3px 3px 1rem 1rem; background: linear-gradient(#4a423b, #1d1a17); }
 	.phone { border-radius: 2.4rem; }
 	.device:focus-within { --edge: var(--orange); }
@@ -101,6 +103,7 @@
 	.phone { --note: #1e1e1e; grid-area: phone; display: flex; flex-direction: column; background: var(--note); }
 	.phone .note { flex: 1; }
 	.files { display: flex; flex-direction: column; gap: .15rem; padding: .9rem .6rem; border-right: 1px solid #333; border-radius: 13px 0 0 13px; background: #262626; color: #a3a3a3; font-size: .9rem; }
+	.files > * { white-space: nowrap; }
 	.files b { padding: .2rem .5rem; font-weight: 400; }
 	.files b::before { content: "⌄"; display: inline-block; width: .9rem; margin-left: -.2rem; }
 	.files .closed::before { content: "›"; }
@@ -114,9 +117,9 @@
 	.tools { display: flex; justify-content: space-around; padding: .5rem 1.2rem .8rem; border-top: 1px solid #333; color: #a3a3a3; font-size: 1.15rem; line-height: 1.4; }
 
 	/* A chat app in the style of Muse, and under it the server that the agent runs on. */
-	.agent { --bubble: #25272c; --card: #1b1d21; --rim: #30333a; --dim: #949aa3; grid-area: agent; align-self: stretch; justify-self: center; display: flex; flex-direction: column; width: 17.5rem; margin-bottom: 1.4rem; border-radius: 1.1rem; background: #121316; font-size: .92rem; line-height: 1.4; }
+	.agent { --bubble: #25272c; --card: #1b1d21; --rim: #30333a; --dim: #949aa3; grid-area: agent; align-self: stretch; justify-self: center; display: flex; flex-direction: column; width: 18rem; margin-bottom: 1.4rem; border-radius: 1.1rem; background: #121316; font-size: .92rem; line-height: 1.4; }
 	.app { flex: 1; display: flex; flex-direction: column; padding: .8rem; }
-	.head { display: flex; flex-direction: column; align-items: center; margin: 0 0 .8rem; line-height: 1.3; }
+	.head { display: flex; flex-direction: column; align-items: center; margin: 0 0 .6rem; line-height: 1.3; }
 	.head::before { content: ""; width: 2.3rem; height: 2.3rem; margin-bottom: .3rem; border-radius: 50%; background: radial-gradient(circle at 32% 28%, #a9d4ff, #2f7df0 55%, #1746a8); }
 	.head b { font-weight: 650; }
 	.status { color: var(--dim); font-size: .8rem; white-space: nowrap; }
@@ -125,11 +128,11 @@
 	/* The whole chat, unseen. It keeps its place free, so that nothing below moves. */
 	.chat:global(.room) { visibility: hidden; }
 	.chat :global(p) { margin: 0; }
-	.chat :global(:is(.you, .reply)) { max-width: 92%; padding: .45rem .8rem; border-radius: 1.1rem; }
+	.chat :global(:is(.you, .reply)) { padding: .45rem .8rem; border-radius: 1.1rem; }
 	.chat :global(.you) { align-self: end; background: #1f5fbf; color: #fff; }
 	.chat :global(.reply) { align-self: start; background: var(--bubble); }
 	.chat :global(.card) { padding: .6rem .7rem; border: 1px solid var(--rim); border-radius: .9rem; background: var(--card); font-size: .78rem; overflow-wrap: anywhere; }
-	.chat :global(.card)::before { content: "Your files"; display: block; margin-bottom: .3rem; padding-left: 1.5rem; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234c9bff' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 6h6l2 2.500h10V19H3z'/%3E%3C/svg%3E") left / 1.1rem no-repeat; font-size: .85rem; font-weight: 600; }
+	.chat :global(.card)::before { content: "Your files"; display: block; margin-bottom: .3rem; padding-left: 1.5rem; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234c9bff' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 6h6l2 2.500h10V19H3z'/%3E%3C/svg%3E") left / 1.1rem no-repeat; font-size: .85rem; font-weight: 600; white-space: nowrap; }
 	.chat :global(:is(.read, .edited))::before { color: var(--dim); }
 	.chat :global(.read)::before { content: "Read "; }
 	.chat :global(.edited)::before { content: "Edited "; }
@@ -190,10 +193,12 @@
 	.dots :global(.done) { background: var(--quiet); }
 	.dots :global(.now) { width: 1.5rem; background: var(--orange); }
 
-	@media (max-width: 60rem) {
+	@media (max-width: 68rem) {
 		.demo { padding-top: 2.5rem; }
 		.diagram { grid-template: "laptop laptop" auto "server server" auto "phone agent" auto / minmax(0, 1.2fr) minmax(0, 1fr); gap: 3.25rem 1.6rem; justify-items: center; }
-		.laptop { width: min(100%, 32rem); grid-template-columns: 7rem minmax(0, 1fr); }
+		.laptop, .phone { align-self: stretch; margin-bottom: 0; }
+		.diagram { width: min(100% - 2.5rem, 38rem); }
+		.laptop { width: min(100%, 32rem); grid-template-columns: 8.5rem minmax(0, 1fr); }
 		.phone, .agent { width: min(100%, 17rem); }
 		.agent { margin: 0; font-size: .8rem; }
 		.app { padding: .7rem; }
@@ -207,9 +212,23 @@
 
 	/* Narrow notes wrap onto more lines. This leaves room for all of them, so that nothing below moves. */
 	textarea { min-height: calc(var(--lines, 0) * 1lh + 1.25rem); }
-	@media (60rem < width <= 66rem) { .laptop { --lines: 15; } }
-	@media (max-width: 27rem) { .laptop { --lines: 13; } .phone { --lines: 15; } }
-	@media (max-width: 22.4rem) { .laptop { --lines: 15; } .phone { --lines: 17; } }
+	@media (max-width: 27rem) { .phone { --lines: 15; } }
+	@media (max-width: 22.4rem) { .phone { --lines: 17; } }
+
+	/* On a phone the laptop is drawn smaller, so that it is still wider than it is tall. */
+	@media (max-width: 30rem) {
+		.laptop { grid-template-columns: 5.6rem minmax(0, 1fr); }
+		.files { padding: .6rem .35rem; }
+		.files, .tabs { font-size: .72rem; }
+		.files b { padding-inline: .3rem 0; }
+		.files span, .files .in { padding-inline: 1rem 0; }
+		.files span.in { padding-left: 1.7rem; }
+		.laptop .title { margin: .7rem .8rem .2rem; font-size: 1.1rem; }
+		.laptop .ink, .laptop textarea { padding: .2rem .8rem .6rem; font-size: .8rem; }
+		.laptop textarea { height: calc(10lh + .8rem); min-height: 0; }
+		.chat :global(.folder) { display: none; }
+	}
+	@media (max-width: 22.4rem) { .laptop textarea { height: calc(13lh + .8rem); } }
 
 	/* Nothing plays by itself then, so there are only the arrows. */
 	@media (prefers-reduced-motion: reduce) { .play { display: none !important; } }
