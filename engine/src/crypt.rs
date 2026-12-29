@@ -1,4 +1,4 @@
-//! Encrypts what goes to the server, and decrypts what comes back. `docs/encryption.md` describes the format.
+//! Encrypts what goes to the server, and decrypts what comes back.
 //!
 //! Uses only what browsers and Workers have built in too: HMAC-SHA-256 and AES-256-GCM.
 

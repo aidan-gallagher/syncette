@@ -17,9 +17,9 @@ afterAll(cleanUp);
 const connectOnce = (folder: Folder, address: string) => json(["connect", folder.path, address, "--no-background"]);
 const list = async (vault: Connection) => (await call(vault, { type: "list" })).reply as { result: FileInfo[] };
 
-it("has the format that the docs describe", () => {
+it("has the format that files on servers have", () => {
 	const key = Buffer.from(Array.from({ length: 32 }, (_, index) => index));
-	// The engine's own tests have the same values, and so has `docs/encryption.md`.
+	// The engine's own tests have the same values.
 	expect(hashOf(key, "hello")).toBe("1b3c216ed07af6875a74155b3d3acffeb8d1007247917cd721f8fde74936119d");
 	expect(sealContent(key, "hello").toString("hex")).toBe("494a1eb812225514753689ac7222106afd6c6fbd6e");
 	const file = { id: "file", version: 1, path: sealPath(key, "a.md"), hash: hashOf(key, "hello") };

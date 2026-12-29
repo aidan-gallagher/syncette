@@ -1,4 +1,4 @@
-/** One file in a vault. Devices encrypt its path and content, and `docs/encryption.md` says how. The server keeps an entry for deleted files too, so devices that were offline find out. */
+/** One file in a vault. Devices encrypt its path and content, as in `engine/src/crypt.rs`. The server keeps an entry for deleted files too, so devices that were offline find out. */
 export interface FileInfo {
 	id: string;
 	/** Encrypted, and always the same for one path. Empty for a file that was deleted long ago. */

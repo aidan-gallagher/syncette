@@ -173,8 +173,6 @@ class Device {
 				part.textContent = line.slice(from, to);
 				row.append(part);
 			});
-			// An empty line takes up no space without something on it.
-			row.append("\u200b");
 			start += line.length + 1;
 			return row;
 		}));

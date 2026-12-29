@@ -48,7 +48,7 @@ const COPY = `
 		};
 	}`;
 
-const APP = `<a href="https://syncette-site.aidangallagher.workers.dev/setup/#app">Install the app</a>`;
+const INSTALL = `<a href="https://syncette-site.aidangallagher.workers.dev/#start">Install it</a>`;
 
 /** Without a password, nobody can start a vault. Devices that are connected go on as before. */
 export const lockedPage = () =>
@@ -104,7 +104,7 @@ ${renderSVG(invite, { border: 3 })}
 <button class="main copies">Copy</button>
 <ul class="small">
 	<li>The invite works once, within a day.</li>
-	<li>No <code>syncette</code> yet? <a href="https://github.com/aidan-gallagher/syncette#install">Install it</a> first.</li>
+	<li>No <code>syncette</code> yet? ${INSTALL} first.</li>
 </ul>
 <p><a href="/">Back to the vaults</a></p>
 <script>${COPY}
@@ -117,13 +117,13 @@ export const invitePage = () =>
 		"Your Syncette invite",
 		`<div id="phone" hidden>
 	<a class="main" id="open">Open the Syncette app</a>
-	<p>Nothing happens? ${APP} first.</p>
+	<p>Nothing happens? ${INSTALL} first.</p>
 </div>
 <div id="computer">
 	<p>Run this, with your own folder:</p>
 	<p class="copy" id="command"></p>
 	<button class="main copies">Copy</button>
-	<p class="small">No <code>syncette</code> yet? <a href="https://github.com/aidan-gallagher/syncette#install">Install it</a> first.</p>
+	<p class="small">No <code>syncette</code> yet? ${INSTALL} first.</p>
 </div>
 <p class="small">An invite works once. Keep it private, because it can give access to files.</p>
 <script>

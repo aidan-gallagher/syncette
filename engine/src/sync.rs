@@ -1,4 +1,4 @@
-//! Brings the folder and the server in line. `docs/laptop-client.md` explains the rules.
+//! Brings the folder and the server in line.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::{fs, mem};

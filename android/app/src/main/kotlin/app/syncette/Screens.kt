@@ -77,6 +77,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.math.floor
 
 @Composable
 fun SyncetteTheme(content: @Composable () -> Unit) {
@@ -340,9 +341,9 @@ private fun QrCode(text: String) {
 	val code = remember(text) { QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0) }
 	// Always black on white, because many scanners cannot read the opposite.
 	Canvas(Modifier.fillMaxWidth().aspectRatio(1f).background(Color.White).semantics { contentDescription = "QR code of the invite" }) {
-		val side = size.width / code.width
-		// Slightly larger squares leave no lines between them.
-		for (y in 0 until code.height) for (x in 0 until code.width) if (code[x, y]) drawRect(Color.Black, Offset(x * side, y * side), Size(side + 1, side + 1))
+		val side = floor(size.width / code.width)
+		val margin = floor((size.width - side * code.width) / 2)
+		for (y in 0 until code.height) for (x in 0 until code.width) if (code[x, y]) drawRect(Color.Black, Offset(margin + x * side, margin + y * side), Size(side, side))
 	}
 }
 
