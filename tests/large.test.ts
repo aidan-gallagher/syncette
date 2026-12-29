@@ -4,11 +4,11 @@ import { createServer } from "node:http";
 import type { Server } from "node:http";
 import { connect } from "node:net";
 import type { AddressInfo } from "node:net";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, inject, it } from "vitest";
 
 import { openContent } from "./crypt.ts";
 import { cleanUp, connectFolder, Folder, json } from "./syncette.ts";
-import { ask, fetchContent, link, newVault, paths, sleep, until, uploadChunk } from "./vault.ts";
+import { ask, fetchContent, link, newVault, paths, signIn, sleep, statusOnPage, until, uploadChunk } from "./vault.ts";
 import type { Connection } from "./vault.ts";
 
 const CHUNK = 16 * 1024 * 1024;
@@ -88,9 +88,9 @@ class Relay {
 	}
 
 	/** Connects a folder that reaches the server only through this. */
-	async folder(vault: Connection): Promise<Folder> {
+	async folder(vault: Connection, name?: string): Promise<Folder> {
 		const folder = new Folder();
-		await connectFolder(folder, (await link(vault)).replace(vault.server, this.address));
+		await connectFolder(folder, (await link(vault)).replace(vault.server, this.address), name);
 		return folder;
 	}
 }
@@ -182,6 +182,26 @@ describe.concurrent("a large file", { timeout: 90_000 }, () => {
 		down.gate = () => "pass";
 		await until(() => holds(b, "film.mp4", content));
 		await until(async () => (await json(["status"], { cwd: b.path })).folders[0].state === "synced");
+	});
+
+	it("keeps a device from counting as in sync while it is on its way", async () => {
+		const vault = await newVault(inject("server"), "Film vault");
+		const [up, down] = [await Relay.to(vault), await Relay.to(vault)];
+		const [a, b] = [await up.folder(vault, "Sender"), await down.folder(vault, "Receiver")];
+		const cookie = await signIn(vault.server);
+		const says = async (sender: string, receiver: string) =>
+			(await statusOnPage(vault.server, cookie, "Film vault", "Sender")) === sender && (await statusOnPage(vault.server, cookie, "Film vault", "Receiver")) === receiver;
+		await watching(a, b);
+		await until(() => says("Fully synced", "Fully synced"));
+		up.gate = down.gate = (_, chunk) => (chunk < 1 ? "pass" : "hold");
+		a.write("film.mp4", film());
+		await until(() => up.chunks.PUT.length === 1);
+		await until(() => says("Syncing", "Fully synced"));
+		up.gate = () => "pass";
+		await until(() => down.chunks.GET.length === 1);
+		await until(() => says("Fully synced", "Syncing"));
+		down.gate = () => "pass";
+		await until(() => says("Fully synced", "Fully synced"));
 	});
 
 	it("is sent as it is in the end when it changes on the way", async () => {

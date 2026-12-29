@@ -209,6 +209,11 @@ impl Server {
 		Ok((self.call("invite", &json!(locked))?, secret))
 	}
 
+	/// Says that this device has everything, with all versions of the files added up, or that it does not, and whether some files cannot sync.
+	pub fn synced(&self, total: Option<u64>, is_stuck: bool) -> Result<()> {
+		self.call::<Option<()>>("synced", &json!({ "total": total, "stuck": is_stuck })).map(|_| ())
+	}
+
 	pub fn devices(&self) -> Result<Vec<Device>> {
 		let devices: Vec<Device> = self.call("devices", &Value::Null)?;
 		Ok(devices.into_iter().map(|device| Device { name: plain(&device.name), ..device }).collect())

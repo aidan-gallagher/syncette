@@ -44,6 +44,8 @@ pub struct Syncer {
 	told: HashSet<Report>,
 	/// What could not sync the last time, and why.
 	problems: BTreeMap<String, String>,
+	/// What the server was last told about being in sync (see `Server::synced`).
+	told_server: Option<(Option<u64>, bool)>,
 }
 
 /// The files of the folder as they are in this round.
@@ -83,7 +85,7 @@ impl Syncer {
 	/// `wake` is called when a large file has arrived somewhere, and another sync can go on with it.
 	pub fn new(folder: Folder, state: State, server: Server, report: Box<dyn FnMut(Report) + Send>, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
 		let transfers = Transfers::new(server.clone(), folder.clone(), wake);
-		Self { folder, state, server, transfers, remote: None, arrivals: HashMap::new(), report, told: HashSet::new(), problems: BTreeMap::new() }
+		Self { folder, state, server, transfers, remote: None, arrivals: HashMap::new(), report, told: HashSet::new(), problems: BTreeMap::new(), told_server: None }
 	}
 
 	pub fn report(&mut self, report: Report) {
@@ -134,7 +136,22 @@ impl Syncer {
 		}
 		self.state.remove_unused_texts()?;
 		self.transfers.finish();
-		Ok(is_done && failed.is_empty())
+		is_done &= failed.is_empty();
+		self.tell_server(is_done);
+		Ok(is_done)
+	}
+
+	/// Tells the server whether this device has everything, if that is news. Only the server's page shows it, so nothing depends on it.
+	fn tell_server(&mut self, is_done: bool) {
+		let is_stuck = !self.problems.is_empty();
+		let total = self.remote.iter().flat_map(HashMap::values).map(|file| file.version).sum();
+		let news = Some(((is_done && !is_stuck).then_some(total), is_stuck));
+		// An older server refuses this. Asking again would not help.
+		if let Some((total, is_stuck)) = news.filter(|_| news != self.told_server)
+			&& !matches!(self.server.synced(total, is_stuck), Err(Error::Offline(_)))
+		{
+			self.told_server = news;
+		}
 	}
 
 	/// Returns false if there was nothing to do. `failed` has the IDs and paths to leave alone until the next sync.

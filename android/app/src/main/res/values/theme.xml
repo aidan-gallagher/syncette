@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<style name="Theme" parent="@android:style/Theme.DeviceDefault.DayNight">
+	<!-- Dark like the website, whatever the phone uses. The colours of the screens are in Look.kt. -->
+	<style name="Theme" parent="@android:style/Theme.DeviceDefault">
 		<item name="android:windowActionBar">false</item>
 		<item name="android:windowNoTitle">true</item>
+		<item name="android:windowBackground">@color/page</item>
 	</style>
 	<color name="icon">#111111</color>
+	<color name="page">#0A0908</color>
 </resources>

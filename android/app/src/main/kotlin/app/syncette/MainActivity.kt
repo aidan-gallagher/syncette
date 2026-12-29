@@ -2,6 +2,7 @@ package app.syncette
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color.TRANSPARENT
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +13,7 @@ import android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
 import android.provider.Settings.Global
 import android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +35,7 @@ class MainActivity : ComponentActivity() {
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		enableEdgeToEdge()
+		SystemBarStyle.dark(TRANSPARENT).let { enableEdgeToEdge(it, it) }
 		invite = savedInstanceState?.getString("invite") ?: intent.dataString.orEmpty()
 		setContent {
 			val status by syncette.sync.status.collectAsState()

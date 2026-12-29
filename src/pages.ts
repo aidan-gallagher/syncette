@@ -1,9 +1,100 @@
+import textFont from "@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-wght-normal.woff2?inline";
+import titleFont from "@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2?inline";
 import { renderSVG } from "uqr";
 
-import type { VaultSummary } from "./vault.ts";
+import type { DeviceSummary, VaultSummary } from "./vault.ts";
 
 /** Names come from devices, and those can be somebody else's. */
 const escape = (text: string) => text.replace(/[&<>"']/g, (letter) => `&#${letter.charCodeAt(0)};`);
+
+/** The logo, an S made of two matching pieces. site/public/logo.svg is the same drawing. */
+const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="36" height="36" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#111"/><g transform="translate(6.4 6.4) scale(.8)" fill="none" stroke-width="10"><path stroke="#ff7a1a" d="M45 17.5C42.5 11.5 37.5 9 32 9C24.5 9 19 13.5 19 20C19 27.24 24.73 29.57 30.27 31.42"/><path stroke="#ffb566" d="M33.73 32.58C39.27 34.43 45 36.76 45 44C45 50.5 39.5 55 32 55C26.5 55 21.5 52.5 19 46.5"/><circle cx="45" cy="17.5" r="5" fill="#ff7a1a" stroke="none"/><circle cx="19" cy="46.5" r="5" fill="#ffb566" stroke="none"/></g></svg>`;
+
+/** On the website too, orange with a lock is what an encrypted file looks like. */
+const LOCK = `<svg class="lock" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7.500V5a3 3 0 0 1 6 0v2.500" fill="none" stroke="currentColor" stroke-width="1.800"/><rect x="3" y="7" width="10" height="7" rx="1.500" fill="currentColor"/></svg>`;
+
+/** The colours and type of the website, in site/src/styles/site.css. The fonts are part of the page, so that nothing jumps while it loads. */
+const STYLE = `
+	@font-face { font-family: Title; src: url(${titleFont}) format("woff2"); font-weight: 400 700; }
+	@font-face { font-family: Text; src: url(${textFont}) format("woff2"); font-weight: 200 800; }
+	:root {
+		color-scheme: dark;
+		--page: #0a0908; --panel: #171513; --line: #322d29; --ink: #f6f3f0; --quiet: #aca49d;
+		--orange: #ff7a1a; --amber: #ffb566; --link: #ffa766; --warning: #f39bcb;
+		--title: Title, system-ui, sans-serif; --code: ui-monospace, monospace;
+	}
+	*, ::before, ::after { box-sizing: border-box; }
+	html { -webkit-text-size-adjust: 100%; }
+	body { min-height: 100vh; margin: 0; overflow-x: clip; background: radial-gradient(min(44rem, 90vw) 26rem at 50% 9rem, #ff7a1a26, transparent) no-repeat var(--page); color: var(--ink); font: 1.0625rem/1.6 Text, system-ui, sans-serif; }
+	header, main { width: min(100% - 2.5rem, 56rem); margin-inline: auto; }
+	header { padding-block: 1.1rem; }
+	.name { display: inline-flex; align-items: center; gap: .6rem; color: inherit; font: 700 1.4rem/1 var(--title); letter-spacing: -.02em; text-decoration: none; }
+	main { padding-block: clamp(2.5rem, 9vh, 5.5rem) 5rem; }
+	h1, h2 { margin: 0; font-family: var(--title); font-weight: 700; text-wrap: balance; }
+	h1 { font-size: clamp(2.7rem, 8vw, 4.6rem); letter-spacing: -.045em; line-height: 1; }
+	h2 { font-size: 1.35rem; letter-spacing: -.02em; line-height: 1.25; overflow-wrap: anywhere; }
+	p { margin: .75rem 0; text-wrap: pretty; }
+	a { color: var(--link); text-underline-offset: .18em; }
+	:focus-visible { outline: 3px solid var(--orange); outline-offset: 3px; border-radius: 4px; }
+	svg { display: block; }
+	[hidden] { display: none !important; }
+	code { padding: .1em .35em; border-radius: 4px; background: var(--panel); font: .9em var(--code); overflow-wrap: anywhere; }
+	.lead { color: var(--quiet); font-size: 1.2rem; line-height: 1.45; }
+	.small { color: var(--quiet); font-size: .95rem; }
+	.wrong { color: var(--warning); font-weight: 600; }
+
+	.main { display: inline-block; padding: .75rem 1.4rem; border: 0; border-radius: 12px; background: var(--orange); color: #111; font: inherit; font-weight: 650; text-align: center; text-decoration: none; cursor: pointer; transition: filter .15s; }
+	.main:hover { filter: brightness(1.1); }
+	.main:focus-visible, input:focus-visible { border-radius: 12px; }
+	.panel { padding: 1.5rem; border: 1px solid var(--line); border-radius: 1.25rem; background: var(--panel); }
+	.panel > :first-child { margin-top: 0; }
+	.panel > :last-child { margin-bottom: 0; }
+
+	/* One thing to do, in the middle. */
+	.single { max-width: 34rem; margin-inline: auto; text-align: center; }
+	.single .panel { margin-block: 2.25rem; text-align: left; }
+	.single > form:not(.panel) { margin-top: 2.25rem; }
+	.single .main { display: block; width: 100%; }
+	label { font-weight: 600; }
+	input { display: block; width: 100%; margin: .4rem 0 1rem; padding: .75rem .9rem; border: 1px solid var(--line); border-radius: 12px; background: var(--page); color: inherit; font: inherit; }
+	input:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 3px #ff7a1a40; }
+
+	.top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1.5rem; }
+	.vaults { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); gap: 1rem; margin: 2.5rem 0 1.5rem; padding: 0; list-style: none; }
+	.vault { display: flex; align-items: center; gap: 1rem; }
+	.vault div { flex: 1; min-width: 0; }
+	.vault p { margin: 0; }
+	.lock { flex: none; width: 3rem; padding: .85rem; border-radius: .8rem; background: var(--orange); color: #111; box-shadow: 0 0 1.75rem #ff7a1a59; }
+	.size { align-self: start; font: 700 1.35rem/1.25 var(--title); letter-spacing: -.02em; white-space: nowrap; }
+	.devices { margin: 1.25rem 0 0; padding: 0; list-style: none; }
+	.devices li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; padding: .6rem 0; border-top: 1px solid var(--line); }
+	.devices li:last-child { padding-bottom: 0; }
+	.devices b { font-weight: 600; overflow-wrap: anywhere; }
+	.status { display: flex; align-items: center; gap: .5rem; color: var(--quiet); font-size: .95rem; }
+	.status::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: #7f766e; }
+	.good { color: var(--ink); }
+	.good::before { background: #58d68d; box-shadow: 0 0 .5rem #58d68d; }
+	.busy::before { background: var(--orange); box-shadow: 0 0 .5rem var(--orange); }
+	.stuck { color: var(--warning); }
+	.stuck::before { background: var(--warning); }
+
+	.ways { display: grid; gap: 1rem; margin: 2.5rem 0 1.5rem; }
+	.ways > * { min-width: 0; }
+	.qr svg { width: 16rem; max-width: 100%; margin: 1.25rem auto 0; border-radius: 1rem; }
+	@media (min-width: 48rem) {
+		.ways { grid-template-columns: 1fr 20rem; }
+		.qr { grid-area: 1 / 2 / span 2; }
+	}
+	/* An invite is long and says nothing to people, so only its start is shown. Copying takes all of it. */
+	.copies { display: flex; align-items: center; gap: .6rem; margin: 1rem 0; padding: .5rem .5rem .5rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--page); }
+	.copies code { flex: 1; min-width: 0; padding: 0; overflow: hidden; background: none; line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+	.copies button { flex: none; min-width: 5.6rem; padding: .5rem .9rem; border: 0; border-radius: 8px; background: var(--orange); color: #111; font: inherit; font-weight: 650; cursor: pointer; }
+	.copies button:hover { filter: brightness(1.1); }
+
+	ol { display: grid; gap: 1.1rem; margin: 1.25rem 0 0; padding: 0; list-style: none; counter-reset: step; }
+	ol li { display: grid; grid-template-columns: 1.6rem 1fr; gap: .5rem; counter-increment: step; }
+	ol li::before { content: counter(step); color: var(--orange); font: 700 1.5rem/1.1 var(--title); }
+`;
 
 function html(title: string, body: string, status = 200): Response {
 	const page = `<!doctype html>
@@ -11,82 +102,100 @@ function html(title: string, body: string, status = 200): Response {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>${title}</title>
-<style>
-	:root { color-scheme: light dark; }
-	body { font: 17px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1.25rem; }
-	li { margin: .5rem 0; }
-	ul.vaults { list-style: none; padding: 0; }
-	ul.vaults li { display: flex; justify-content: space-between; gap: 1rem; padding: .75rem 0; border-top: 1px solid #8886; overflow-wrap: anywhere; }
-	ul.vaults small { display: block; }
-	.main { box-sizing: border-box; display: block; width: 100%; margin: 1.5rem 0; padding: .9rem; border: 0; border-radius: .6rem; background: #ff7a1a; color: #111; font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; }
-	input { box-sizing: border-box; display: block; width: 100%; margin-top: .25rem; padding: .7rem; border: 1px solid #8888; border-radius: .6rem; font: inherit; }
-	code { padding: .1rem .35rem; border-radius: .3rem; background: #8883; overflow-wrap: anywhere; }
-	.copy { padding: .75rem; border-radius: .6rem; background: #8883; font-family: ui-monospace, monospace; font-size: .85em; overflow-wrap: anywhere; }
-	svg { display: block; width: 14rem; max-width: 100%; margin: 1.5rem auto; border-radius: .6rem; }
-	.wrong { color: light-dark(#b3261e, #ffb4ab); }
-	small, .small { font-size: .85em; opacity: .75; }
-</style>
-<h1>${title}</h1>
+<meta name="theme-color" content="#0a0908">
+<title>${title} · Syncette</title>
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(LOGO)}">
+<style>${STYLE}</style>
+<header><a class="name" href="/">${LOGO}Syncette</a></header>
+<main>
 ${body}
+</main>
 </html>`;
 	return new Response(page, {
 		status,
 		headers: {
 			"Content-Type": "text/html; charset=utf-8",
-			"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+			"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; script-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 			"Cache-Control": "no-store",
 		},
 	});
 }
 
+/** Something to copy, with its button. */
+const copies = (text: string, id = "") => `<div class="copies"><code${id && ` id="${id}"`}>${text}</code><button type="button">Copy</button></div>`;
+
 const COPY = `
-	for (const button of document.querySelectorAll("button.copies")) {
+	for (const button of document.querySelectorAll(".copies button")) {
 		button.onclick = async () => {
 			await navigator.clipboard.writeText(button.previousElementSibling.textContent);
 			button.textContent = "Copied";
+			setTimeout(() => (button.textContent = "Copy"), 2000);
 		};
 	}`;
 
 const INSTALL = `<a href="https://syncette-site.aidangallagher.workers.dev/#start">Install it</a>`;
 
+const COMMAND = `<p class="small">No <code>syncette</code> yet? ${INSTALL} first.</p>`;
+
 /** Without a password, nobody can start a vault. Devices that are connected go on as before. */
 export const lockedPage = () =>
 	html(
 		"This server is locked",
-		`<p>It has no password yet, so nobody can start a vault on it.</p>
-<p>If this is your server:</p>
-<ol>
-	<li>Open it <a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages">in Cloudflare</a>, under <b>Workers &amp; Pages</b>.</li>
-	<li>Go to <b>Settings</b>, then <b>Variables and Secrets</b>.</li>
-	<li>Add a secret called <code>ADMIN_PASSWORD</code>, with a password that you choose, and deploy it.</li>
-	<li>Come back here, and sign in.</li>
-</ol>
-<p class="small">Devices that are connected already keep syncing.</p>`,
+		`<div class="single">
+<h1>This server is locked</h1>
+<p class="lead">It has no password yet, so nobody can start a vault on it.</p>
+<div class="panel">
+	<h2>Is this your server?</h2>
+	<ol>
+		<li><span>Open it <a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages">in Cloudflare</a>, under <b>Workers &amp; Pages</b>.</span></li>
+		<li><span>Go to <b>Settings</b>, then <b>Variables and Secrets</b>.</span></li>
+		<li><span>Add a variable of the type <b>Secret</b>, called <code>ADMIN_PASSWORD</code>, with a password that you choose. Then deploy it.</span></li>
+		<li><span>Come back here, and sign in.</span></li>
+	</ol>
+</div>
+<p class="small">Devices that are connected already keep syncing.</p>
+</div>`,
 		503,
 	);
 
 export const signInPage = (problem = "", status = 200) =>
 	html(
-		"Your Syncette server",
-		`<form method="post" action="/">
-	${problem && `<p class="wrong">${problem}</p>`}
+		"Sign in",
+		`<div class="single">
+<h1>Your Syncette server</h1>
+<form class="panel" method="post" action="/">
+	${problem && `<p class="wrong" role="alert">${problem}</p>`}
 	<label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
 	<button class="main">Sign in</button>
 </form>
 <p class="small">You only need this to start a new vault. To add a device to a vault that you have, run <code>syncette add-device</code> on a connected computer.</p>
-<p class="small">Forgot the password? Change the secret <code>ADMIN_PASSWORD</code> in the server's settings at Cloudflare. Your devices stay connected.</p>`,
+<p class="small">Forgot the password? Change the secret <code>ADMIN_PASSWORD</code> in the server's settings at Cloudflare. Your devices stay connected.</p>
+</div>`,
 		status,
 	);
 
 export function vaultsPage(vaults: VaultSummary[]): Response {
+	const button = `<form method="post" action="/new-vault"><button class="main">New vault</button></form>`;
+	if (vaults.length === 0) {
+		return html(
+			"Vaults",
+			`<div class="single">
+<h1>Start your first vault</h1>
+<p class="lead">A vault is one folder that stays the same on several devices.</p>
+${button}
+</div>`,
+		);
+	}
 	const rows = vaults.map(
-		({ name, devices, bytes }) => `<li><span>${escape(name ?? "Unnamed vault")}<small>${escape(devices.join(", ") || "No devices")}</small></span><small>${size(bytes)}</small></li>`,
+		({ name, devices, bytes }) => `<li class="panel">
+	<div class="vault">${LOCK}<div><h2>${escape(name ?? "Unnamed vault")}</h2><p class="small">${count(devices.length)}</p></div><span class="size">${size(bytes)}</span></div>
+	${devices.length > 0 ? `<ul class="devices">${devices.map((device) => `<li><b>${escape(device.name)}</b>${status(device)}</li>`).join("")}</ul>` : ""}
+</li>`,
 	);
 	return html(
 		"Vaults",
-		`${rows.length > 0 ? `<ul class="vaults">${rows.join("")}</ul>` : "<p>None yet. A <b>vault</b> is one folder that stays the same on several devices.</p>"}
-<form method="post" action="/new-vault"><button class="main">New vault</button></form>
+		`<div class="top"><h1>Vaults</h1>${button}</div>
+<ul class="vaults">${rows.join("")}</ul>
 <p class="small">You see the names and sizes here, but never the files. They are encrypted.</p>`,
 	);
 }
@@ -94,18 +203,26 @@ export function vaultsPage(vaults: VaultSummary[]): Response {
 export const newVaultPage = (invite: string) =>
 	html(
 		"Invite for a new vault",
-		`<p>On a computer, run this, with your own folder:</p>
-<p class="copy">syncette connect ~/my-folder ${escape(invite)}</p>
-<button class="main copies">Copy</button>
-<p>On a phone, scan this in the Syncette app:</p>
-${renderSVG(invite, { border: 3 })}
-<p>Or give somebody else a vault of their own, which you cannot read. Send them this address privately:</p>
-<p class="copy" id="invite">${escape(invite)}</p>
-<button class="main copies">Copy</button>
-<ul class="small">
-	<li>The invite works once, within a day.</li>
-	<li>No <code>syncette</code> yet? ${INSTALL} first.</li>
-</ul>
+		`<h1>New vault</h1>
+<p class="lead">Connect its first device with this invite. It works once, within a day.</p>
+<div class="ways">
+	<section class="panel">
+		<h2>On a computer</h2>
+		<p>Run this, with your own folder:</p>
+		${copies(`syncette connect ~/my-folder ${escape(invite)}`)}
+		${COMMAND}
+	</section>
+	<section class="panel qr">
+		<h2>On a phone</h2>
+		<p>Scan this in the Syncette app:</p>
+		${renderSVG(invite, { border: 3 })}
+	</section>
+	<section class="panel">
+		<h2>For somebody else</h2>
+		<p>Give them a vault of their own, which you cannot read. Send them this address privately:</p>
+		${copies(escape(invite), "invite")}
+	</section>
+</div>
 <p><a href="/">Back to the vaults</a></p>
 <script>${COPY}
 </script>`,
@@ -114,18 +231,20 @@ ${renderSVG(invite, { border: 3 })}
 /** For who opens an invite in a browser. What is in it comes after the #, which browsers never send to the server. */
 export const invitePage = () =>
 	html(
-		"Your Syncette invite",
-		`<div id="phone" hidden>
+		"Your invite",
+		`<div class="single">
+<h1>Your Syncette invite</h1>
+<div class="panel" id="phone" hidden>
 	<a class="main" id="open">Open the Syncette app</a>
 	<p>Nothing happens? ${INSTALL} first.</p>
 </div>
-<div id="computer">
+<div class="panel" id="computer">
 	<p>Run this, with your own folder:</p>
-	<p class="copy" id="command"></p>
-	<button class="main copies">Copy</button>
-	<p class="small">No <code>syncette</code> yet? ${INSTALL} first.</p>
+	${copies("", "command")}
+	${COMMAND}
 </div>
 <p class="small">An invite works once. Keep it private, because it can give access to files.</p>
+</div>
 <script>
 	// Only what an invite can have in it, because people copy this into a terminal.
 	if (/^#(start|join)=[\\w.-]+$/.test(location.hash)) {
@@ -141,6 +260,24 @@ export const invitePage = () =>
 	}
 </script>`,
 	);
+
+const count = (devices: number) => (devices === 0 ? "No devices" : devices === 1 ? "1 device" : `${devices} devices`);
+
+function status({ online, complete, stuck, synced, seen }: DeviceSummary): string {
+	const show = (kind: string, text: string) => `<span class="status ${kind}">${text}</span>`;
+	if (stuck) return show("stuck", "Some files can’t sync");
+	// Out of reach, it can have edits that nobody knows of yet.
+	if (!online) return show("", synced ? `Last synced ${ago(synced)}` : seen ? `Last seen ${ago(seen)}` : "Not synced yet");
+	if (complete === null) return show("good", "Online");
+	return complete ? show("good", "Fully synced") : show("busy", "Syncing");
+}
+
+function ago(time: number): string {
+	const minutes = Math.floor((Date.now() - time) / 60_000);
+	if (minutes < 1) return "just now";
+	if (minutes < 60) return `${minutes} min ago`;
+	return minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h ago` : `${Math.floor(minutes / (24 * 60))} days ago`;
+}
 
 function size(bytes: number): string {
 	const units = ["KB", "MB", "GB", "TB"];

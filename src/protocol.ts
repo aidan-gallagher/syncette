@@ -50,6 +50,8 @@ export interface Calls {
 	versions: { request: string; result: Version[] };
 	/** Makes a code that lets one more device join, once, within ten minutes. That device gets what is sent here: the vault's key, locked with a secret that only the invite has. */
 	invite: { request: string; result: string };
+	/** Says that the device has everything, with all versions of its files added up. That is the same number only if nothing is missing, because versions only go up. `total` is null if something is still on its way or cannot sync, and `stuck` says that some files cannot. */
+	synced: { request: { total: number | null; stuck: boolean }; result: null };
 	devices: { request: undefined; result: Device[] };
 	removeDevice: { request: string; result: null };
 	/** The numbers of the chunks that the server has of the large content with this hash, or null if it has all of it. */

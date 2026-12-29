@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, inject, it } from "vitest";
+import { WebSocket } from "ws";
 
+import { API } from "../src/protocol.ts";
 import { PASSWORD, startServer, withSetting } from "./server.ts";
-import { add, create, newVault, post, read, save, signIn, startInvite, upload, values } from "./vault.ts";
+import { add, ask, create, newVault, post, read, save, signIn, startInvite, upload, values } from "./vault.ts";
 
 describe("the server's page", () => {
 	it("lets only the owner in", async () => {
@@ -46,7 +48,7 @@ describe("a server of its own", () => {
 		const origin = await start();
 		const page = async () => read(origin, cookie);
 		const cookie = await signIn(origin);
-		expect(await page()).toContain("None yet");
+		expect(await page()).toContain("Start your first vault");
 
 		const notes = await newVault(origin, " <b>notes</b> ");
 		await add(notes, "Tom & Jerry's phone");
@@ -54,9 +56,36 @@ describe("a server of its own", () => {
 		await upload(notes, "x".repeat(1_500_000));
 		await newVault(origin);
 		const text = await page();
-		expect(text).toContain("&#60;b&#62;notes&#60;/b&#62;<small>First device, Tom &#38; Jerry&#39;s phone</small></span><small>1.5 MB</small>");
-		expect(text).toContain("Unnamed vault<small>First device</small></span><small>0 KB</small>");
+		expect(text).toContain('<h2>&#60;b&#62;notes&#60;/b&#62;</h2><p class="small">2 devices</p></div><span class="size">1.5 MB</span>');
+		expect(text).toContain('<h2>Unnamed vault</h2><p class="small">1 device</p></div><span class="size">0 KB</span>');
+		expect(text).toContain("<b>Tom &#38; Jerry&#39;s phone</b>");
 		expect(text).not.toContain("<b>notes");
+	});
+
+	it("says which devices have everything, by what they said themselves", async () => {
+		const origin = await start();
+		const cookie = await signIn(origin);
+		const status = async () => [...(await read(origin, cookie)).matchAll(/<span class="status [a-z]*">([^<]+)</g)].map(([, text]) => text);
+		const laptop = await newVault(origin);
+		expect(await status()).toEqual(["Not synced yet"]);
+		const { file } = await save(laptop, "a.md", "a");
+		expect(await status()).toEqual(["Last seen just now"]);
+		await ask(laptop, "synced", { total: 1, stuck: false });
+		expect(await status()).toEqual(["Last synced just now"]);
+
+		const socket = new WebSocket(`${origin.replace("http", "ws")}${API}/${laptop.vault}/live`, { headers: { Authorization: `Bearer ${laptop.token}` } });
+		await new Promise((resolve) => socket.once("open", resolve));
+		expect(await status()).toEqual(["Fully synced"]);
+		await save(laptop, "a.md", "b", file!);
+		expect(await status()).toEqual(["Syncing"]);
+		await ask(laptop, "synced", { total: 2, stuck: false });
+		expect(await status()).toEqual(["Fully synced"]);
+		await ask(laptop, "synced", { total: null, stuck: false });
+		expect(await status()).toEqual(["Syncing"]);
+		await ask(laptop, "synced", { total: null, stuck: true });
+		expect(await status()).toEqual(["Some files can’t sync"]);
+		await expect(ask(laptop, "synced", { total: -1, stuck: false })).rejects.toThrow("Invalid");
+		socket.close();
 	});
 
 	it("slows down who guesses the password", async () => {

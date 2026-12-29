@@ -6,43 +6,31 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,8 +39,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -60,9 +50,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.content.ClipData
@@ -79,38 +71,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.floor
 
-@Composable
-fun SyncetteTheme(content: @Composable () -> Unit) {
-	val isDark = isSystemInDarkTheme()
-	val context = LocalContext.current
-	val colors = when {
-		Build.VERSION.SDK_INT < 31 -> if (isDark) darkColorScheme() else lightColorScheme()
-		isDark -> dynamicDarkColorScheme(context)
-		else -> dynamicLightColorScheme(context)
-	}
-	MaterialTheme(colors, content = content)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Screen(content: @Composable ColumnScope.() -> Unit) = Scaffold(topBar = { TopAppBar({ Text("Syncette") }) }) { inner ->
-	Column(Modifier.padding(inner).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), spacedBy(16.dp), content = content)
-}
-
-@Composable
-private fun Section(title: String, isUrgent: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-	val colors = if (isUrgent) CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer) else CardDefaults.cardColors()
-	Card(Modifier.fillMaxWidth(), colors = colors) {
-		Column(Modifier.padding(16.dp), spacedBy(8.dp)) {
-			Text(title, style = MaterialTheme.typography.titleMedium)
-			content()
-		}
-	}
-}
-
-@Composable
-private fun Small(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium)
-
 /** Paths without the part that is the same for all. */
 private fun shortPath(path: String) = path.removePrefix(Environment.getExternalStorageDirectory().path + "/")
 
@@ -118,21 +78,23 @@ private fun shortPath(path: String) = path.removePrefix(Environment.getExternalS
 fun SetUp(status: Status, access: Access, invite: String, setInvite: (String) -> Unit, allowFiles: () -> Unit, connect: (folder: String) -> Unit) = Screen {
 	var folder by rememberSaveable { mutableStateOf<String?>(null) }
 	var isChoosing by remember { mutableStateOf(false) }
-	Text("Keep your files in sync with your other devices.")
+	Text("Sync files across your devices", Modifier.padding(top = 36.dp, bottom = 20.dp), style = MaterialTheme.typography.displaySmall)
 
-	Section(if (access.files) "✓ Syncette can use your files" else "1. Let Syncette use your files") {
+	Step(1, if (access.files) "Syncette can use your files" else "Let Syncette use your files", access.files) {
 		if (!access.files) {
 			Small("Syncette only touches the folder that you choose next.")
-			Button(allowFiles) { Text("Allow") }
+			Action("Allow", isMain = true, press = allowFiles)
 		}
 	}
-	Section(if (folder != null) "✓ Folder: ${shortPath(folder!!)}" else "2. Choose your folder") {
-		if (folder == null) Small("This is usually your Obsidian vault. It has to be in the phone's own storage, not inside Obsidian.")
-		OutlinedButton({ isChoosing = true }, enabled = access.files && !status.isBusy) { Text(if (folder == null) "Choose" else "Change") }
+	Step(2, folder?.let(::shortPath) ?: "Choose your folder", folder != null, { isChoosing = true }.takeIf { folder != null && !status.isBusy }) {
+		if (folder == null) {
+			Small("This is usually your Obsidian vault. It has to be in the phone's own storage, not inside Obsidian.")
+			Action("Choose", isMain = true, access.files) { isChoosing = true }
+		}
 	}
-	Section("3. Connect it") {
-		Small("You need an invite. A connected computer shows one if you run \"syncette add-device\", and a connected phone if you press Add a device. For a new vault, open your server's address in a browser.")
+	Step(3, "Connect it", isDone = false) {
 		val server = serverOf(invite)
+		if (server == null) Small("You need an invite. A connected computer shows one if you run \"syncette add-device\", and a connected phone if you press Add a device. For a new vault, open your server's address in a browser.")
 		val missing = when {
 			!access.files -> "First let Syncette use your files, in step 1."
 			folder == null -> "First choose your folder, in step 2."
@@ -147,8 +109,8 @@ fun SetUp(status: Status, access: Access, invite: String, setInvite: (String) ->
 		}
 		// The app reads the code itself, so what is in it never goes through a web page.
 		val scanner = rememberLauncherForActivityResult(ScanContract()) { scanned -> scanned.contents?.let(setInvite) }
-		OutlinedButton({ scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Point at the code of the invite").setBeepEnabled(false).setOrientationLocked(false)) }, enabled = !status.isBusy) {
-			Text("Scan an invite")
+		Action("Scan an invite", isMain = access.files && folder != null && server == null, !status.isBusy) {
+			scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Point at the code of the invite").setBeepEnabled(false).setOrientationLocked(false))
 		}
 		OutlinedTextField(
 			invite,
@@ -160,14 +122,15 @@ fun SetUp(status: Status, access: Access, invite: String, setInvite: (String) ->
 			keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
 			keyboardActions = KeyboardActions { start() },
 			singleLine = true,
+			shape = RoundedCornerShape(12.dp),
 		)
 		folder?.let { Small("Files that are already in ${shortPath(it)} are kept, and go to your other devices too.") }
 		// Any web page can open an invite in this app, so it has to show where the files would go.
 		server?.let { Small("They will sync through the server $it.") }
-		Button(start, enabled = missing == null && !status.isBusy) { Text("Connect") }
+		Action("Connect", isMain = true, missing == null && !status.isBusy, start)
 		missing?.let { Small(it) }
 		if (status.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-		status.failure?.let { Text(it.text, color = MaterialTheme.colorScheme.error) }
+		status.failure?.let { Wrong(it.text) }
 	}
 	if (isChoosing) FolderDialog({ isChoosing = false }) {
 		folder = it
@@ -195,7 +158,7 @@ private fun FolderDialog(close: () -> Unit, choose: (String) -> Unit) {
 					found!!.isEmpty() -> Small("No Obsidian vault found. Obsidian may keep it in its own private storage, which other apps cannot see. You can also choose or make an empty folder, and open it as a vault in Obsidian later.")
 					else -> found!!.forEach { TextButton({ choose(it) }, Modifier.fillMaxWidth()) { Text(shortPath(it), Modifier.fillMaxWidth()) } }
 				}
-				if (isWrong) Text("Syncette cannot use that folder. Choose one in the phone's own storage.", color = MaterialTheme.colorScheme.error)
+				if (isWrong) Wrong("Syncette cannot use that folder. Choose one in the phone's own storage.")
 			}
 		},
 		confirmButton = { TextButton({ picker.launch(null) }) { Text("Another folder") } },
@@ -215,7 +178,7 @@ fun Home(
 	openAppInfo: () -> Unit,
 	invite: () -> Result<String>,
 	leave: () -> Unit,
-) = Screen {
+) = Screen(glow(mood(status, access))) {
 	var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 	LaunchedEffect(status) {
 		while (true) {
@@ -239,48 +202,68 @@ fun Home(
 	val names = remember { allApps() }
 	val chosen = names.filter { it.id in apps }.joinToString(" or ") { it.name }.ifEmpty { "certain apps" }
 
-	Section(headline(status, now), isUrgent = status.failure != null) {
-		Small(shortPath(status.folder.orEmpty()))
-		if (status.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-		// What to do about a missing permission is below.
-		status.failure?.takeIf { it.kind != NO_ACCESS }?.let { Small(it.text) }
+	Column(Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 12.dp), spacedBy(8.dp), CenterHorizontally) {
+		Emblem(mood(status, access), Modifier.padding(bottom = 20.dp))
+		Text(headline(status, now), Modifier.semantics { heading() }, textAlign = TextAlign.Center, style = MaterialTheme.typography.displaySmall)
+		Text(shortPath(status.folder.orEmpty()), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+	}
+	// A failure for want of access has nothing to add once there is access again.
+	val trouble = if (!access.files) "Syncette may not use your files any more. Allow it in Android's settings, under All files access." else status.failure?.takeIf { it.kind != NO_ACCESS }?.text
+	if (trouble != null) Panel(edge = glow(mood(status, access))) {
+		Text(trouble)
 		if (status.failure != null && status.synced != null) Small("Last synced ${ago(status.synced, now)}. Your edits are safe on this phone until the next sync.")
-		Button(syncNow, Modifier.fillMaxWidth().height(56.dp), enabled = !status.isBusy && access.files) { Text("Sync now") }
-		if (!access.files) Text("Syncette may not use your files any more. Allow it in Android's settings, under All files access.", color = MaterialTheme.colorScheme.error)
+	}
+	Action("Sync now", isMain = true, !status.isBusy && access.files, syncNow)
+
+	if (status.problems.isNotEmpty()) {
+		Heading("These files do not sync")
+		Panel(edge = MaterialTheme.colorScheme.error) { status.problems.forEach { Small(it) } }
 	}
 
-	Section("When to sync") {
-		Option("Whenever the phone is unlocked", "Works right away. Files are usually up to date before you open them. Android shows a notification, which you can hide.", trigger == Trigger.UNLOCK) {
-			trigger = Trigger.UNLOCK
-			choose(Trigger.UNLOCK)
-		}
-		Option("Only while I use $chosen", if (access.watching) "Uses less battery. ✓ Set up in Android's settings." else "Uses less battery, but takes a few steps in Android's settings.", trigger == Trigger.APP) {
-			trigger = Trigger.APP
-			choose(Trigger.APP)
-		}
-		if (trigger == Trigger.APP) TextButton({ isChoosing = true }) { Text("Choose apps") }
+	Heading("When to sync")
+	Option("Whenever the phone is unlocked", "Works right away. Files are usually up to date before you open them. Android shows a notification, which you can hide.", trigger == Trigger.UNLOCK) {
+		trigger = Trigger.UNLOCK
+		choose(Trigger.UNLOCK)
 	}
+	Option("Only while I use $chosen", if (access.watching) "Uses less battery. ✓ Set up in Android's settings." else "Uses less battery, but takes a few steps in Android's settings.", trigger == Trigger.APP) {
+		trigger = Trigger.APP
+		choose(Trigger.APP)
+	}
+	if (trigger == Trigger.APP) Action("Choose apps", isMain = false) { isChoosing = true }
 
-	if (trigger == Trigger.APP && !access.watching) Section("Finish setting this up") {
+	if (trigger == Trigger.APP && !access.watching) {
+		Heading("Finish setting this up")
 		Small("Until then, your files only sync when you press Sync now.")
-		Small("1. Open Accessibility, press Syncette, and turn it on. Android then tells Syncette which app is open. Syncette cannot read your screen.")
-		Button(openAccessibility) { Text("Open Accessibility") }
-		Small("2. Did Android refuse? Open the app info, press the three dots at the top, and choose Allow restricted settings. Then do step 1 again.")
-		OutlinedButton(openAppInfo) { Text("Open app info") }
+		Step(1, "Turn on Syncette", isDone = false) {
+			Small("Open Accessibility, press Syncette, and turn it on. Android then tells Syncette which app is open. Syncette cannot read your screen.")
+			Action("Open Accessibility", isMain = true, press = openAccessibility)
+		}
+		Step(2, "Did Android refuse?", isDone = false) {
+			Small("Open the app info, press the three dots at the top, and choose Allow restricted settings. Then do step 1 again.")
+			Action("Open app info", isMain = false, press = openAppInfo)
+		}
 	}
-	if (trigger == Trigger.UNLOCK && access.watching) Section("Accessibility is not needed any more") {
+	if (trigger == Trigger.UNLOCK && access.watching) {
+		Heading("Accessibility is not needed any more")
 		Small("You can turn off Syncette there.")
-		TextButton(openAccessibility) { Text("Open Accessibility") }
+		Action("Open Accessibility", isMain = false, press = openAccessibility)
 	}
 
-	if (status.problems.isNotEmpty()) Section("These files do not sync") { status.problems.forEach { Small(it) } }
-
-	Section("Recent") {
+	Heading("Recent")
+	Panel {
 		if (status.recent.isEmpty()) Small("Nothing yet.")
-		status.recent.take(30).forEach { Small("${it.text}  ·  ${ago(it.time, now)}") }
+		status.recent.take(30).forEachIndexed { n, entry ->
+			if (n > 0) HorizontalDivider()
+			Row(horizontalArrangement = spacedBy(16.dp)) {
+				Text(entry.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+				Small(ago(entry.time, now))
+			}
+		}
 	}
-	OutlinedButton({ isInviting = true }) { Text("Add a device") }
-	TextButton({ isLeaving = true }, enabled = !status.isBusy) { Text("Disconnect this phone") }
+
+	Heading("Devices")
+	Action("Add a device", isMain = false) { isInviting = true }
+	TextButton({ isLeaving = true }, Modifier.fillMaxWidth(), enabled = !status.isBusy) { Text("Disconnect this phone", color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
 	if (isChoosing) AppsDialog(names, apps, { isChoosing = false }) {
 		settings.apps = it
@@ -314,7 +297,7 @@ private fun InviteDialog(make: () -> Result<String>, close: () -> Unit) {
 		text = {
 			Column(Modifier.verticalScroll(rememberScrollState()), spacedBy(12.dp)) {
 				if (made == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-				made?.exceptionOrNull()?.let { Text(it.message.orEmpty(), color = MaterialTheme.colorScheme.error) }
+				made?.exceptionOrNull()?.let { Wrong(it.message.orEmpty()) }
 				invite?.let {
 					QrCode(it)
 					Small("On a phone, scan this in the Syncette app. On a computer, run \"syncette connect <folder> <invite>\".")
@@ -340,7 +323,7 @@ private fun InviteDialog(make: () -> Result<String>, close: () -> Unit) {
 private fun QrCode(text: String) {
 	val code = remember(text) { QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0) }
 	// Always black on white, because many scanners cannot read the opposite.
-	Canvas(Modifier.fillMaxWidth().aspectRatio(1f).background(Color.White).semantics { contentDescription = "QR code of the invite" }) {
+	Canvas(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(Color.White).semantics { contentDescription = "QR code of the invite" }) {
 		val side = floor(size.width / code.width)
 		val margin = floor((size.width - side * code.width) / 2)
 		for (y in 0 until code.height) for (x in 0 until code.width) if (code[x, y]) drawRect(Color.Black, Offset(margin + x * side, margin + y * side), Size(side, side))
@@ -349,13 +332,24 @@ private fun QrCode(text: String) {
 
 @Composable
 private fun Option(title: String, about: String, isChosen: Boolean, choose: () -> Unit) =
-	Row(Modifier.fillMaxWidth().selectable(isChosen, role = Role.RadioButton, onClick = choose), spacedBy(12.dp), CenterVertically) {
-		RadioButton(isChosen, null)
-		Column {
-			Text(title)
-			Small(about)
+	Panel(Modifier.clip(RoundedCornerShape(20.dp)).selectable(isChosen, role = Role.RadioButton, onClick = choose), if (isChosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant) {
+		Row(horizontalArrangement = spacedBy(14.dp)) {
+			RadioButton(isChosen, null, Modifier.padding(top = 2.dp))
+			Column(verticalArrangement = spacedBy(4.dp)) {
+				Text(title, style = MaterialTheme.typography.titleMedium)
+				Small(about)
+			}
 		}
 	}
+
+private fun mood(status: Status, access: Access) = when {
+	!access.files -> Mood.WRONG
+	status.isBusy -> Mood.BUSY
+	status.failure?.kind == "offline" -> Mood.RESTING
+	status.failure != null || status.problems.isNotEmpty() -> Mood.WRONG
+	status.isLive || status.synced != null -> Mood.GOOD
+	else -> Mood.RESTING
+}
 
 @Composable
 private fun AppsDialog(all: List<Choice>, chosen: Set<String>, close: () -> Unit, choose: (Set<String>) -> Unit) = AlertDialog(

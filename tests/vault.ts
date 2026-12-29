@@ -35,6 +35,12 @@ export async function signIn(server: string, password = PASSWORD): Promise<strin
 /** Returns a page of the server, as somebody with this cookie sees it. */
 export const read = async (server: string, Cookie = "", path = "/") => (await fetch(server + path, { headers: { Cookie } })).text();
 
+/** Returns what the server's page says about a device. Both names have to be the only ones like them on the page. */
+export async function statusOnPage(server: string, cookie: string, vault: string, device: string): Promise<string | undefined> {
+	const tile = (await read(server, cookie)).split(vault)[1]!.split("<h2>")[0]!;
+	return tile.match(new RegExp(`<b>${device}</b><span class="status [a-z]*">([^<]+)<`))?.[1];
+}
+
 const sessions = new Map<string, Promise<string>>();
 
 /** Returns the invite for a new vault that the server's page shows. */

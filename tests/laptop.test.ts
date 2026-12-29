@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, inject, it } from "vitest";
 
 import { cleanUp, connectFolder, Folder, syncette } from "./syncette.ts";
-import { ask, link, newVault, paths, save, sleep, until } from "./vault.ts";
+import { ask, link, newVault, paths, save, signIn, sleep, statusOnPage, until } from "./vault.ts";
 
 afterAll(cleanUp);
 
@@ -23,6 +23,30 @@ async function syncAll(...folders: Folder[]): Promise<void> {
 }
 
 const isCopy = (path: string) => path.includes("(conflict ");
+
+describe.concurrent("what the server's page says", () => {
+	it("says that a device is in sync only once it has everything", async () => {
+		const vault = await newVault(inject("server"), "Watched vault");
+		const [a, b] = [await Folder.paired(vault, { "a.md": "a", "b.md": "b", "c.md": "c" }, "Folder a"), await Folder.paired(vault, {}, "Folder b")];
+		const cookie = await signIn(inject("server"));
+		const status = (name: string) => statusOnPage(inject("server"), cookie, "Watched vault", name);
+		expect([await status("Folder a"), await status("Folder b")]).toEqual(["Last synced just now", "Last synced just now"]);
+
+		a.watch();
+		b.watch();
+		await until(async () => (await status("Folder a")) === "Fully synced" && (await status("Folder b")) === "Fully synced");
+		a.write("a.md", "changed");
+		a.move("b.md", "moved.md");
+		a.delete("c.md");
+		await until(() => b.read("a.md") === "changed" && b.has("moved.md") && !b.has("c.md"));
+		await until(async () => (await status("Folder a")) === "Fully synced" && (await status("Folder b")) === "Fully synced");
+
+		await save(vault, "new.md", "from elsewhere");
+		await until(async () => b.has("new.md") && (await status("Folder b")) === "Fully synced");
+		b.kill();
+		await until(async () => (await status("Folder b")) === "Last synced just now");
+	});
+});
 
 describe.concurrent("syncing once", () => {
 	it("merges what two folders changed in one note", async () => {

@@ -1,3 +1,9 @@
+/** A file as a data address, which Vite makes. */
+declare module "*?inline" {
+	const address: string;
+	export default address;
+}
+
 declare namespace Cloudflare {
 	interface Env {
 		/** What the owner signs in with to start vaults. Without it, the server starts none. */

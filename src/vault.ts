@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 import { REMOVED } from "./protocol.ts";
-import type { Call, CallReply, Change, Device, FileInfo, ServerMessage, SetReply, Version } from "./protocol.ts";
+import type { Call, CallReply, Calls, Change, Device, FileInfo, ServerMessage, SetReply, Version } from "./protocol.ts";
 import type { Invite } from "./auth.ts";
 import { serverAuth, theServer } from "./server.ts";
 
@@ -25,10 +25,23 @@ const ONLINE_MS = 45_000;
 type FileRow = { id: string; path: string; version: number; hash: string | null; proof: string };
 type VersionRow = { version: number; device: string; time: number; hash: string | null };
 
+export interface DeviceSummary {
+	name: string;
+	online: boolean;
+	/** Whether it has everything, by its own account. Null if it never said, as devices with an older version do not. */
+	complete: boolean | null;
+	/** Some of its files cannot sync. */
+	stuck: boolean;
+	/** When it last had everything. Null if it never said so. */
+	synced: number | null;
+	/** Null if it has not synced yet. */
+	seen: number | null;
+}
+
 /** What the server's owner gets to see of a vault. */
 export interface VaultSummary {
 	name: string | null;
-	devices: string[];
+	devices: DeviceSummary[];
 	/** How much the bucket holds, with old versions. */
 	bytes: number;
 }
@@ -43,6 +56,7 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		// `deleted` is when that happened, or 0 for a file that exists. A file that was deleted long ago has no path.
 		// `replaced` is when the next version came, or 0 for the present one.
 		// `large` has the contents that came in chunks. Until all of them are there, a content is not in `contents`, and `chunks` has the numbers of those that are.
+		// `synced.total` is what `total` was when the device last had everything, or null if it says that it does not. `synced.time` is when it last did.
 		ctx.storage.sql.exec(`
 			CREATE TABLE IF NOT EXISTS files (
 				id TEXT PRIMARY KEY, path TEXT NOT NULL, version INTEGER NOT NULL, hash TEXT, proof TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
@@ -58,6 +72,7 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 			CREATE TABLE IF NOT EXISTS large (hash TEXT PRIMARY KEY, count INTEGER NOT NULL, stored INTEGER NOT NULL, used INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS chunks (hash TEXT, number INTEGER, PRIMARY KEY (hash, number)) WITHOUT ROWID;
 			CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, added INTEGER NOT NULL, seen INTEGER NOT NULL);
+			CREATE TABLE IF NOT EXISTS synced (device TEXT PRIMARY KEY, total INTEGER, stuck INTEGER NOT NULL, time INTEGER);
 			CREATE TABLE IF NOT EXISTS used_invites (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS locked_keys (invite TEXT PRIMARY KEY, locked TEXT NOT NULL, expires INTEGER NOT NULL);
 		`);
@@ -84,7 +99,35 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 			for (const { size } of page.objects) bytes += size;
 			cursor = page.truncated ? page.cursor : undefined;
 		} while (cursor);
-		return { name: this.vaultName(), devices: this.devices().map(({ name }) => name), bytes };
+		return { name: this.vaultName(), devices: this.devices().map((device) => this.summarize(device)), bytes };
+	}
+
+	private summarize({ id, name, added, seen, online }: Device): DeviceSummary {
+		const [said] = this.ctx.storage.sql.exec<{ total: number | null; stuck: number; time: number | null }>("SELECT total, stuck, time FROM synced WHERE device = ?", id);
+		const complete = said ? said.total === this.total() : null;
+		return { name, online, complete, stuck: said?.stuck === 1, synced: complete ? seen : (said?.time ?? null), seen: seen === added ? null : seen };
+	}
+
+	/** All versions of all files added up. Kept, because adding them up reads every file. */
+	private total(): number {
+		const { kv, sql } = this.ctx.storage;
+		let total = kv.get<number>("total");
+		if (total === undefined) {
+			total = sql.exec<{ total: number }>("SELECT COALESCE(SUM(version), 0) AS total FROM files").one().total;
+			kv.put("total", total);
+		}
+		return total;
+	}
+
+	private noteSynced({ total, stuck }: Calls["synced"]["request"], device: string): void {
+		if (total !== null && !(Number.isSafeInteger(total) && total >= 0)) throw new Error("Invalid number of versions");
+		this.ctx.storage.sql.exec(
+			"INSERT INTO synced VALUES (?, ?, ?, ?) ON CONFLICT (device) DO UPDATE SET total = excluded.total, stuck = excluded.stuck, time = COALESCE(excluded.time, time)",
+			device,
+			total,
+			stuck ? 1 : 0,
+			total === null ? null : Date.now(),
+		);
 	}
 
 	/** Vaults from before the server had a list of them are not on it yet. */
@@ -190,6 +233,9 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 					return { result: this.versions(String(call.request)) };
 				case "invite":
 					return { result: await this.invite(call.request) };
+				case "synced":
+					this.noteSynced(call.request!, device);
+					return { result: null };
 				case "devices":
 					return { result: this.devices() };
 				case "removeDevice":
@@ -219,7 +265,11 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		const [found] = sql.exec<{ added: number; seen: number }>("SELECT added, seen FROM devices WHERE id = ?", device);
 		if (!found) return false;
 		const now = Math.max(Date.now(), found.added + 1);
-		if (found.seen === found.added || now - found.seen >= everyMs) sql.exec("UPDATE devices SET seen = ? WHERE id = ?", now, device);
+		if (found.seen === found.added || now - found.seen >= everyMs) {
+			sql.exec("UPDATE devices SET seen = ? WHERE id = ?", now, device);
+			// It still has everything, if nothing changed since it said so.
+			sql.exec("UPDATE synced SET time = ? WHERE device = ? AND total = ?", now, device, this.total());
+		}
 		return true;
 	}
 
@@ -235,6 +285,7 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 
 	private removeDevice(id: string): void {
 		this.ctx.storage.sql.exec("DELETE FROM devices WHERE id = ?", id);
+		this.ctx.storage.sql.exec("DELETE FROM synced WHERE device = ?", id);
 		for (const socket of this.ctx.getWebSockets(id)) socket.close(REMOVED, "This device was removed");
 	}
 
@@ -312,6 +363,7 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 
 		const file: FileInfo = { id, path, version: version + 1, hash, proof };
 		this.ctx.storage.transactionSync(() => {
+			this.ctx.storage.kv.put("total", this.total() + 1);
 			sql.exec(
 				`INSERT INTO files (id, path, version, hash, proof, deleted) VALUES (?, ?, ?, ?, ?, ?)
 				ON CONFLICT (id) DO UPDATE SET path = excluded.path, version = excluded.version, hash = excluded.hash, proof = excluded.proof, deleted = excluded.deleted`,
