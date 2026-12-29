@@ -11,6 +11,9 @@ pub fn plain(text: &str) -> String {
 pub enum Report {
 	Connected,
 	Disconnected(String),
+	/// A large file is on its way, which can take long.
+	Sending(String),
+	Receiving(String),
 	Sent(String),
 	Received(String),
 	/// Both this device and another one had changed the file.
@@ -36,6 +39,8 @@ impl fmt::Display for Report {
 		match self {
 			Self::Connected => write!(f, "Connected"),
 			Self::Disconnected(why) => write!(f, "Not connected: {why}"),
+			Self::Sending(path) => write!(f, "Sending {path}. It is large, so this can take a while"),
+			Self::Receiving(path) => write!(f, "Receiving {path}. It is large, so this can take a while"),
 			Self::Sent(path) => write!(f, "Sent {path}"),
 			Self::Received(path) => write!(f, "Received {path}"),
 			Self::Merged(path) => write!(f, "Merged two versions of {path}"),

@@ -10,6 +10,7 @@ mod rules;
 mod server;
 mod state;
 mod sync;
+mod transfers;
 mod vault;
 mod watch;
 

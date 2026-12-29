@@ -9,7 +9,7 @@
 		"deploy": "cf deploy",
 		"deploy:site": "cd site && npm install && npm run deploy",
 		"test": "vitest run files access page password",
-		"test:client": "vitest run laptop random command encryption",
+		"test:client": "vitest run laptop large random command encryption",
 		"test:phone": "PHONE=1 vitest run phone",
 		"typecheck": "cf workers types && tsc && tsc -p tests"
 	},

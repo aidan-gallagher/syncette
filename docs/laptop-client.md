@@ -55,6 +55,18 @@ The client can stop at any moment, even in a power cut. The next sync compares a
 
 `.syncette/` in the folder holds the client's records, its access token, the vault's key and the trash. The records include the text of each file as last agreed, because a merge starts from that text.
 
+### Large files
+
+Files over 50 MB travel in the background, up to three at once, so notes never wait for them. [The server's page](server.md#large-files) explains the chunks.
+
+1. A sync that finds a large file starts its transfer, and leaves the file alone until that ends.
+2. The end of a transfer leads to another sync, which saves the new version on the server or puts the file in the folder.
+3. If the file changes or goes away in the meantime, the next sync stops the transfer.
+
+What was fetched stays in `.syncette/partial` until it is complete. After a restart, uploads and downloads go on from the last whole chunk. The client only fetches a file if it leaves at least 100 MB of the disk free.
+
+`syncette sync` and the first sync of `connect` wait for large files, but keep syncing the others every 30 seconds.
+
 ## Keeping files safe
 
 A bug here can lose files, so the client follows these rules:

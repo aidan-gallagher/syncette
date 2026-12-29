@@ -134,9 +134,19 @@ export async function upload(connection: Connection, text: string, hash = hashOf
 	return (await fetch(address(connection, hash), { method: "PUT", headers, body: new Uint8Array(sealed) })).status;
 }
 
+/** Sends one chunk of a large content, encrypted before. */
+export async function uploadChunk(connection: Connection, hash: string, number: number | string, count: number | string, sealed: Buffer, checksum = sha256(sealed)): Promise<number> {
+	const headers = { Authorization: `Bearer ${connection.token}`, [CHECKSUM]: checksum };
+	return (await fetch(`${address(connection, hash)}/${number}?of=${count}`, { method: "PUT", headers, body: new Uint8Array(sealed) })).status;
+}
+
+/** Asks for content, or for one chunk of it. */
+export const fetchContent = (connection: Connection, hash: string, chunk?: number) =>
+	fetch(address(connection, hash) + (chunk === undefined ? "" : `/${chunk}`), { headers: { Authorization: `Bearer ${connection.token}` } });
+
 /** Returns undefined if the server does not have it. */
 export async function download(connection: Connection, text: string): Promise<string | undefined> {
-	const response = await fetch(address(connection, hashOf(connection.key, text)), { headers: { Authorization: `Bearer ${connection.token}` } });
+	const response = await fetchContent(connection, hashOf(connection.key, text));
 	return response.ok ? openContent(connection.key, hashOf(connection.key, text), Buffer.from(await response.arrayBuffer())).toString() : undefined;
 }
 

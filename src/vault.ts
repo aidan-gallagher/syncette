@@ -10,10 +10,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_MS = 30 * DAY_MS;
 /** How long content stays that no file or version has. A device may be about to fetch it, or to save the file it uploaded it for. */
 const UNUSED_MS = DAY_MS;
+/** How long an unfinished upload stays after its last chunk, so that the device can go on with it. */
+const UNFINISHED_MS = 7 * DAY_MS;
 /** While one device keeps saving a file, a version is kept only this often. */
 const VERSION_EVERY_MS = 10 * 60_000;
 /** The bucket deletes at most this many files at once. */
 const MAX_REMOVED = 1000;
+/** Files over 50 MB would fill the bucket with old versions, so those go this soon after the next version came. */
+const KEEP_LARGE_MS = DAY_MS;
 const SEEN_EVERY_MS = 60_000;
 /** Devices ping every 20 seconds. One that lost its network without saying so goes quiet, but its socket can stay open for minutes. */
 const ONLINE_MS = 45_000;
@@ -38,6 +42,7 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		super(ctx, env);
 		// `deleted` is when that happened, or 0 for a file that exists. A file that was deleted long ago has no path.
 		// `replaced` is when the next version came, or 0 for the present one.
+		// `large` has the contents that came in chunks. Until all of them are there, a content is not in `contents`, and `chunks` has the numbers of those that are.
 		ctx.storage.sql.exec(`
 			CREATE TABLE IF NOT EXISTS files (
 				id TEXT PRIMARY KEY, path TEXT NOT NULL, version INTEGER NOT NULL, hash TEXT, proof TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
@@ -50,6 +55,8 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 			) WITHOUT ROWID;
 			CREATE INDEX IF NOT EXISTS version_hashes ON versions (hash);
 			CREATE TABLE IF NOT EXISTS contents (hash TEXT PRIMARY KEY, used INTEGER NOT NULL);
+			CREATE TABLE IF NOT EXISTS large (hash TEXT PRIMARY KEY, count INTEGER NOT NULL, stored INTEGER NOT NULL, used INTEGER NOT NULL);
+			CREATE TABLE IF NOT EXISTS chunks (hash TEXT, number INTEGER, PRIMARY KEY (hash, number)) WITHOUT ROWID;
 			CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, added INTEGER NOT NULL, seen INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS used_invites (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS locked_keys (invite TEXT PRIMARY KEY, locked TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -126,6 +133,30 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		this.touch(hash, Date.now());
 	}
 
+	/** Notes that the bucket has one chunk of a large content. With the last one, the content is complete. */
+	addChunk(hash: string, number: number, count: number): void {
+		const { sql } = this.ctx.storage;
+		const now = Date.now();
+		if (this.touchExisting(hash, now)) return;
+		this.ctx.storage.transactionSync(() => {
+			sql.exec("INSERT INTO large VALUES (?, ?, 0, ?) ON CONFLICT (hash) DO UPDATE SET used = excluded.used", hash, count, now);
+			const isNew = sql.exec("INSERT OR IGNORE INTO chunks VALUES (?, ?)", hash, number).rowsWritten > 0;
+			const [large] = sql.exec<{ count: number; stored: number }>("UPDATE large SET stored = stored + ? WHERE hash = ? RETURNING count, stored", isNew ? 1 : 0, hash);
+			if (large!.count !== count) throw new Error("The number of chunks changed");
+			if (large!.stored < count) return;
+			sql.exec("DELETE FROM chunks WHERE hash = ?", hash);
+			this.touch(hash, now);
+		});
+		// Devices can stay connected for weeks without asking for the list, and large files are what fills the bucket.
+		if (this.touchExisting(hash, now)) this.clearOut();
+	}
+
+	/** In how many chunks this content is, or null if it is complete in one, or not here. */
+	chunksOf(hash: string): number | null {
+		const [large] = this.ctx.storage.sql.exec<{ count: number }>("SELECT count FROM large JOIN contents USING (hash) WHERE hash = ?", hash);
+		return large?.count ?? null;
+	}
+
 	/** Returns undefined if the device was removed. */
 	async call(device: string, call: Call): Promise<CallReply | undefined> {
 		return this.see(device) ? await this.answer(call, device) : undefined;
@@ -164,6 +195,8 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 				case "removeDevice":
 					this.removeDevice(String(call.request));
 					return { result: null };
+				case "chunks":
+					return { result: this.chunks(String(call.request)) };
 				default:
 					return { error: "The server does not know this request. Update the server" };
 			}
@@ -207,29 +240,54 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 
 	/** Includes deleted files. Also clears out what is old, because this reads every file anyway. */
 	private list(): FileInfo[] {
-		const { sql } = this.ctx.storage;
-		const old = Date.now() - KEEP_MS;
-		sql.exec("UPDATE files SET path = '' WHERE deleted BETWEEN 1 AND ? AND path != ''", old);
-		sql.exec("DELETE FROM versions WHERE (replaced BETWEEN 1 AND ?) OR (hash IS NULL AND time <= ?)", old, old);
-		this.removeUnusedContents();
-		return [...sql.exec<FileRow>("SELECT id, path, version, hash, proof FROM files")];
+		this.clearOut();
+		return [...this.ctx.storage.sql.exec<FileRow>("SELECT id, path, version, hash, proof FROM files")];
 	}
 
-	private removeUnusedContents(): void {
-		// Forgotten first. If this is interrupted, some content stays in the bucket for good, but none is missing that should be there.
-		const removed = this.ctx.storage.sql.exec<{ hash: string }>(
-			`DELETE FROM contents WHERE hash IN (
-				SELECT hash FROM contents WHERE used <= ?
+	/** The numbers of the chunks that are here of an unfinished content, or null if it is complete. */
+	private chunks(hash: string): number[] | null {
+		const { sql } = this.ctx.storage;
+		if (this.touchExisting(hash, Date.now())) return null;
+		return [...sql.exec<{ number: number }>("SELECT number FROM chunks WHERE hash = ? ORDER BY number", hash)].map(({ number }) => number);
+	}
+
+	private clearOut(): void {
+		const { sql } = this.ctx.storage;
+		const now = Date.now();
+		const old = now - KEEP_MS;
+		sql.exec("UPDATE files SET path = '' WHERE deleted BETWEEN 1 AND ? AND path != ''", old);
+		sql.exec("DELETE FROM versions WHERE (replaced BETWEEN 1 AND ?) OR (hash IS NULL AND time <= ?)", old, old);
+		sql.exec("DELETE FROM versions WHERE replaced BETWEEN 1 AND ? AND hash IN (SELECT hash FROM large)", now - KEEP_LARGE_MS);
+		this.removeUnusedContents(now);
+	}
+
+	private removeUnusedContents(now: number): void {
+		const { sql } = this.ctx.storage;
+		const unused = sql.exec<{ hash: string; count: number | null }>(
+			`SELECT hash, count FROM contents LEFT JOIN large USING (hash) WHERE contents.used <= ?
 				AND NOT EXISTS (SELECT 1 FROM files WHERE files.hash = contents.hash)
 				AND NOT EXISTS (SELECT 1 FROM versions WHERE versions.hash = contents.hash)
-				LIMIT ?
-			) RETURNING hash`,
-			Date.now() - UNUSED_MS,
+			UNION ALL
+			SELECT hash, count FROM large WHERE used <= ? AND NOT EXISTS (SELECT 1 FROM contents WHERE contents.hash = large.hash)
+			LIMIT ?`,
+			now - UNUSED_MS,
+			now - UNFINISHED_MS,
 			MAX_REMOVED,
 		);
-		const keys = [...removed].map(({ hash }) => contentKey(this.ctx.id.name!, hash));
+		const keys: string[] = [];
+		// Forgotten first. If this is interrupted, some content stays in the bucket for good, but none is missing that should be there.
+		for (const { hash, count } of [...unused]) {
+			// The rest goes the next time. One content can have more chunks than this by itself.
+			if (keys.length >= MAX_REMOVED) break;
+			for (const table of ["contents", "large", "chunks"]) sql.exec(`DELETE FROM ${table} WHERE hash = ?`, hash);
+			if (count === null) keys.push(contentKey(this.ctx.id.name!, hash));
+			for (let number = 0; number < (count ?? 0); number++) keys.push(contentKey(this.ctx.id.name!, hash, number));
+		}
 		if (keys.length === 0) return;
-		this.removal = Promise.all([this.removal, this.env.FILES.delete(keys)]).catch((error: unknown) => console.error(error));
+		const remove = async () => {
+			for (let start = 0; start < keys.length; start += MAX_REMOVED) await this.env.FILES.delete(keys.slice(start, start + MAX_REMOVED));
+		};
+		this.removal = Promise.all([this.removal, remove()]).catch((error: unknown) => console.error(error));
 	}
 
 	private set(change: Change, device: string): SetReply {
@@ -316,8 +374,8 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 	}
 }
 
-/** Where the bucket keeps a file's content. */
-export const contentKey = (vault: string, hash: string): string => `${vault}/files/${hash}`;
+/** Where the bucket keeps a file's content, or one chunk of it. */
+export const contentKey = (vault: string, hash: string, chunk?: number | string): string => `${vault}/files/${hash}${chunk === undefined ? "" : `/${chunk}`}`;
 
 export const isHash = (hash: unknown): hash is string => typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash);
 

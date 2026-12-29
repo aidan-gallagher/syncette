@@ -18,6 +18,10 @@ const SECRET_BYTES: usize = 16;
 const TAG_BYTES: usize = 16;
 /// Files are encrypted in parts, so that a large one never has to be in memory as a whole.
 const PART_BYTES: usize = 64 * 1024;
+const SEALED_PART_BYTES: usize = PART_BYTES + TAG_BYTES;
+/// Large files are sent and fetched in chunks, which are always this long except for the last.
+pub const CHUNK_BYTES: usize = 256 * PART_BYTES;
+pub const SEALED_CHUNK_BYTES: usize = 256 * SEALED_PART_BYTES;
 /// Paths are filled up to a multiple of this, so that their exact length does not show.
 const PATH_BYTES: usize = 32;
 
@@ -110,28 +114,46 @@ impl Crypt {
 			sealed.write_all(&part).map_err(failed)?;
 		}
 		if hex(hasher.sign().as_ref()) != hash {
-			return Err(Error::Local("it changed while it was being sent".into()));
+			return Err(changed());
 		}
 		Ok(hex(checksum.finish().as_ref()))
 	}
 
 	/// Decrypts the content with this hash. If this fails, what it wrote must not be used.
 	pub fn open(&self, hash: &str, mut sealed: impl Read, mut content: impl Write) -> Result<()> {
-		let damaged = || Error::Local("the server's copy is damaged".into());
-		let key = self.content_cipher(hash);
-		let mut hasher = hmac::Context::with_key(&self.0.hashes);
-		let mut part = Vec::with_capacity(PART_BYTES + TAG_BYTES);
-		for number in 0.. {
-			read_part(&mut sealed, &mut part, PART_BYTES + TAG_BYTES).map_err(|error| Error::Offline(error.to_string()))?;
+		let mut opener = self.opener(hash);
+		let mut part = Vec::with_capacity(SEALED_PART_BYTES);
+		loop {
+			read_part(&mut sealed, &mut part, SEALED_PART_BYTES).map_err(|error| Error::Offline(error.to_string()))?;
 			if part.is_empty() {
+				return opener.finish();
+			}
+			opener.open(&mut part, &mut content)?;
+		}
+	}
+
+	/// Decrypts the content with this hash bit by bit.
+	pub fn opener(&self, hash: &str) -> Opener {
+		Opener { hash: hash.to_owned(), key: self.content_cipher(hash), hasher: hmac::Context::with_key(&self.0.hashes), number: 0 }
+	}
+
+	/// Reads the whole content with this hash, so that its chunks can be encrypted. Fails if it has another hash.
+	pub fn chunks(&self, hash: &str, mut content: impl Read) -> Result<Chunks> {
+		let mut hasher = hmac::Context::with_key(&self.0.hashes);
+		let mut digests = Vec::new();
+		let mut chunk = Vec::new();
+		loop {
+			read_part(&mut content, &mut chunk, CHUNK_BYTES).map_err(|error| Error::Local(error.to_string()))?;
+			if chunk.is_empty() {
 				break;
 			}
-			let opened = key.open_in_place(nonce_of(number), Aad::empty(), &mut part).map_err(|_| damaged())?;
-			hasher.update(opened);
-			content.write_all(opened).map_err(|error| Error::Local(error.to_string()))?;
+			hasher.update(&chunk);
+			digests.push(digest::digest(&digest::SHA256, &chunk));
 		}
-		// Also notices parts that are missing at the end.
-		if hex(hasher.sign().as_ref()) == hash { Ok(()) } else { Err(damaged()) }
+		if hex(hasher.sign().as_ref()) != hash {
+			return Err(changed());
+		}
+		Ok(Chunks { key: self.content_cipher(hash), digests })
 	}
 
 	/// Encrypts a path. The result is always the same for one path, so that the server can see whether it is taken.
@@ -185,6 +207,95 @@ impl Crypt {
 	}
 }
 
+/// Decrypts one content. See `Crypt::opener`.
+pub struct Opener {
+	hash: String,
+	key: LessSafeKey,
+	hasher: hmac::Context,
+	/// How many parts came already.
+	number: u64,
+}
+
+impl Opener {
+	/// Goes on after content that was decrypted before. It has to be whole chunks.
+	pub fn skip(&mut self, mut content: impl Read) -> io::Result<()> {
+		let mut part = Vec::with_capacity(PART_BYTES);
+		loop {
+			read_part(&mut content, &mut part, PART_BYTES)?;
+			if part.is_empty() {
+				return Ok(());
+			}
+			self.hasher.update(&part);
+			self.number += 1;
+		}
+	}
+
+	/// Decrypts the next parts. All but the last of a content have to be complete.
+	pub fn open(&mut self, sealed: &mut [u8], mut content: impl Write) -> Result<()> {
+		for part in sealed.chunks_mut(SEALED_PART_BYTES) {
+			let opened = self.key.open_in_place(nonce_of(self.number), Aad::empty(), part).map_err(|_| damaged())?;
+			self.hasher.update(opened);
+			self.number += 1;
+			content.write_all(opened).map_err(|error| Error::Local(error.to_string()))?;
+		}
+		Ok(())
+	}
+
+	/// Fails if this was not the content with the hash. Also notices parts that are missing at the end.
+	pub fn finish(self) -> Result<()> {
+		if hex(self.hasher.sign().as_ref()) == self.hash { Ok(()) } else { Err(damaged()) }
+	}
+}
+
+/// Encrypts the chunks of a content that was read before. See `Crypt::chunks`.
+pub struct Chunks {
+	key: LessSafeKey,
+	/// The SHA-256 of each chunk, before it is encrypted. Tells whether it is still the same.
+	digests: Vec<digest::Digest>,
+}
+
+impl Chunks {
+	pub fn count(&self) -> u64 {
+		self.digests.len() as u64
+	}
+
+	/// Reads the chunk with this number from where it starts, and encrypts it to `sealed`. Returns the SHA-256 of the result.
+	pub fn seal(&self, number: u64, content: &mut impl Read, sealed: &mut Vec<u8>) -> Result<String> {
+		sealed.resize(SEALED_CHUNK_BYTES, 0);
+		let mut digest = digest::Context::new(&digest::SHA256);
+		let mut length = 0;
+		// Leaves room for the tag after each part.
+		for part in sealed.chunks_mut(SEALED_PART_BYTES) {
+			let filled = fill(content, &mut part[..PART_BYTES]).map_err(|error| Error::Local(error.to_string()))?;
+			digest.update(&part[..filled]);
+			length += if filled > 0 { filled + TAG_BYTES } else { 0 };
+			if filled < PART_BYTES {
+				break;
+			}
+		}
+		// One key must never encrypt two contents, so nothing is encrypted that was not there when the hash was checked.
+		if digest.finish().as_ref() != self.digests[number as usize].as_ref() {
+			return Err(changed());
+		}
+		sealed.truncate(length);
+		let first = number * (CHUNK_BYTES / PART_BYTES) as u64;
+		for (number, part) in (first..).zip(sealed.chunks_mut(SEALED_PART_BYTES)) {
+			let (part, room) = part.split_at_mut(part.len() - TAG_BYTES);
+			let tag = self.key.seal_in_place_separate_tag(nonce_of(number), Aad::empty(), part).expect("a part that is not too long");
+			room.copy_from_slice(tag.as_ref());
+		}
+		Ok(hex(digest::digest(&digest::SHA256, sealed).as_ref()))
+	}
+}
+
+fn damaged() -> Error {
+	Error::Local("the server's copy is damaged".into())
+}
+
+fn changed() -> Error {
+	Error::Local("it changed while it was being sent".into())
+}
+
 /// None of these can have a colon in it. A deletion leaves out the path, which the server forgets in the end.
 fn statement(id: &str, version: u64, sealed_path: &str, hash: Option<&str>) -> String {
 	hash.map_or_else(|| format!("{id}:{version}::"), |hash| format!("{id}:{version}:{sealed_path}:{hash}"))
@@ -218,17 +329,23 @@ fn nonce_of(number: u64) -> Nonce {
 /// Fills `part` with as much as there is, up to `length`. A connection can hand over less at a time.
 fn read_part(reader: &mut impl Read, part: &mut Vec<u8>, length: usize) -> io::Result<()> {
 	part.resize(length, 0);
+	let filled = fill(reader, part)?;
+	part.truncate(filled);
+	Ok(())
+}
+
+/// Reads until the buffer is full, or until there is no more. Returns how much there was.
+fn fill(reader: &mut impl Read, buffer: &mut [u8]) -> io::Result<usize> {
 	let mut filled = 0;
-	while filled < length {
-		match reader.read(&mut part[filled..]) {
+	while filled < buffer.len() {
+		match reader.read(&mut buffer[filled..]) {
 			Ok(0) => break,
 			Ok(read) => filled += read,
 			Err(error) if error.kind() == ErrorKind::Interrupted => {}
 			Err(error) => return Err(error),
 		}
 	}
-	part.truncate(filled);
-	Ok(())
+	Ok(filled)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -283,6 +400,53 @@ mod tests {
 	fn refuses_to_seal_content_under_the_wrong_hash() {
 		let crypt = Crypt::random();
 		assert!(crypt.seal(&crypt.hash(b"one"), &b"two"[..], Vec::new()).is_err());
+	}
+
+	#[test]
+	fn seals_and_opens_chunks_like_the_whole() {
+		let crypt = Crypt::random();
+		for length in [CHUNK_BYTES - 1, CHUNK_BYTES, CHUNK_BYTES + 1, 2 * CHUNK_BYTES + PART_BYTES, 2 * CHUNK_BYTES + PART_BYTES + 7] {
+			let content: Vec<u8> = (0..length).map(|index| (index / 7 % 251) as u8).collect();
+			let (hash, whole) = sealed(&crypt, &content);
+			let chunks = crypt.chunks(&hash, &*content).unwrap();
+			assert_eq!(chunks.count() as usize, length.div_ceil(CHUNK_BYTES));
+			let (mut joined, mut chunk) = (Vec::new(), Vec::new());
+			// In any order, because some may have been sent before.
+			for number in (0..chunks.count()).rev() {
+				let checksum = chunks.seal(number, &mut &content[number as usize * CHUNK_BYTES..], &mut chunk).unwrap();
+				assert_eq!(checksum, hex(digest::digest(&digest::SHA256, &chunk).as_ref()));
+				joined.splice(0..0, chunk.iter().copied());
+			}
+			assert!(joined == whole, "{length}");
+
+			// Goes on after the first chunk, as after a restart.
+			let mut opener = crypt.opener(&hash);
+			let first = &content[..CHUNK_BYTES.min(length)];
+			opener.skip(first).unwrap();
+			let mut opened = first.to_vec();
+			for chunk in joined.chunks_mut(SEALED_CHUNK_BYTES).skip(1) {
+				opener.open(chunk, &mut opened).unwrap();
+			}
+			assert!(opened == content && opener.finish().is_ok(), "{length}");
+		}
+	}
+
+	#[test]
+	fn never_seals_a_chunk_that_changed() {
+		let crypt = Crypt::random();
+		let mut content = vec![1; CHUNK_BYTES + 100];
+		let hash = crypt.hash(&content);
+		assert!(crypt.chunks(&hash, &content[1..]).is_err());
+		let chunks = crypt.chunks(&hash, &*content).unwrap();
+		content[CHUNK_BYTES + 50] = 2;
+		let mut sealed = Vec::new();
+		assert!(chunks.seal(0, &mut &*content, &mut sealed).is_ok());
+		assert!(chunks.seal(1, &mut &content[CHUNK_BYTES..], &mut sealed).is_err());
+		assert!(chunks.seal(1, &mut &content[CHUNK_BYTES..CHUNK_BYTES + 99], &mut sealed).is_err());
+		// The last chunk is missing.
+		let mut opener = crypt.opener(&hash);
+		opener.skip(&vec![1; CHUNK_BYTES][..]).unwrap();
+		assert!(opener.finish().is_err());
 	}
 
 	#[test]

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -198,12 +198,13 @@ describe.concurrent("the command", () => {
 	});
 
 	it("lists what cannot sync", async () => {
-		const folder = await Folder.paired(await newVault(), { "a.md": "a", "large.bin": Buffer.alloc(50_000_001) });
+		const folder = await Folder.paired(await newVault(), { "a.md": "a" });
+		symlinkSync("a.md", folder.full("link.md"));
 		folder.watch();
 		await until(async () => (await json(["status"], { cwd: folder.path })).folders[0].state === "problems");
 		const [status] = (await json(["status"], { cwd: folder.path })).folders;
-		expect(status.problems).toEqual([{ path: "large.bin", message: expect.stringContaining("larger than 50 MB") }]);
-		folder.delete("large.bin");
+		expect(status.problems).toEqual([{ path: "link.md", message: "links do not sync" }]);
+		folder.delete("link.md");
 		await until(async () => (await json(["status"], { cwd: folder.path })).folders[0].state === "synced");
 	});
 

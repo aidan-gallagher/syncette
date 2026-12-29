@@ -1,8 +1,10 @@
 //! Talks to the server over HTTP. `src/protocol.ts` describes the requests.
 
 use std::fs::File;
+use std::io::{self, Read};
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use rustls::crypto::{CryptoProvider, aws_lc_rs};
@@ -10,12 +12,12 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ureq::tls::{RootCerts, TlsConfig};
-use ureq::{Agent, AsSendBody, Body, http};
+use ureq::{Agent, AsSendBody, Body, SendBody, http};
 use url::Url;
 
-use crate::crypt::Crypt;
+use crate::crypt::{Crypt, SEALED_CHUNK_BYTES};
 use crate::report::plain;
-use crate::rules::MAX_FILE_BYTES;
+use crate::rules::LARGE_BYTES;
 use crate::{Error, Result};
 
 const API: &str = "/v4/vaults";
@@ -28,7 +30,7 @@ const MAX_LIST_BYTES: u64 = 500_000_000;
 /// For every other answer. The longest has the versions of one file.
 const MAX_ANSWER_BYTES: u64 = 10_000_000;
 /// Content is a little larger when it is encrypted.
-const MAX_SEALED_BYTES: u64 = MAX_FILE_BYTES + 100_000;
+const MAX_SEALED_BYTES: u64 = LARGE_BYTES + 100_000;
 
 /// One file in a vault.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,6 +72,22 @@ pub struct Device {
 	/// Milliseconds since 1970.
 	pub seen: u64,
 	pub online: bool,
+}
+
+/// What the server has for a hash.
+enum Content {
+	Whole(Body),
+	/// It is too large to be fetched at once, and is in this many chunks.
+	InChunks(u64),
+}
+
+/// Ends a transfer early once it is told to stop.
+pub struct Stoppable<'a, Inner>(pub Inner, pub &'a AtomicBool);
+
+impl<Inner: Read> Read for Stoppable<'_, Inner> {
+	fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+		if self.1.load(Ordering::Relaxed) { Err(io::Error::other("it was stopped")) } else { self.0.read(buffer) }
+	}
 }
 
 /// What a device needs to reach its vault, and to read what is in it.
@@ -242,27 +260,73 @@ impl Server {
 		read_answer::<Value>(response, MAX_ANSWER_BYTES).map(|_| ())
 	}
 
-	/// Decrypts content to a file, and makes sure that it is complete.
-	pub fn download(&self, hash: &str, path: &Path) -> Result<()> {
-		let sealed = self.content(hash)?.into_with_config().limit(MAX_SEALED_BYTES).reader();
-		let file = File::create(path).map_err(|error| Error::at(path, &error))?;
-		self.crypt().open(hash, sealed, &file)?;
-		// Otherwise a power cut could leave an empty file, which would look like an edit.
-		file.sync_all().map_err(|error| Error::at(path, &error))
+	/// The chunks that the server has already of a large content, or nothing if it has all of it.
+	pub fn chunks(&self, hash: &str) -> Result<Option<Vec<u64>>> {
+		self.call("chunks", &json!(hash))
 	}
 
-	pub fn download_bytes(&self, hash: &str) -> Result<Vec<u8>> {
-		let mut bytes = Vec::new();
-		self.crypt().open(hash, self.content(hash)?.into_with_config().limit(MAX_SEALED_BYTES).reader(), &mut bytes)?;
-		Ok(bytes)
+	/// Sends one chunk of a large content. With the last one that was missing, the server has all of it.
+	pub fn upload_chunk(&self, hash: &str, number: u64, count: u64, checksum: &str, sealed: &[u8], stop: &AtomicBool) -> Result<()> {
+		let response = self
+			.agent
+			.put(format!("{}/{number}?of={count}", self.content_address(hash)))
+			.header("Authorization", self.authorization())
+			.header("Content-Type", "application/octet-stream")
+			.header("Content-Length", sealed.len())
+			.header("Checksum", checksum)
+			.send(SendBody::from_reader(&mut Stoppable(sealed, stop)))
+			.map_err(offline)?;
+		read_answer::<Value>(response, MAX_ANSWER_BYTES).map(|_| ())
 	}
 
-	fn content(&self, hash: &str) -> Result<Body> {
-		let response = self.agent.get(self.content_address(hash)).header("Authorization", self.authorization()).call().map_err(offline)?;
-		if response.status() == 200 {
-			return Ok(response.into_body());
+	/// Fetches one chunk of a large content, still encrypted.
+	pub fn download_chunk(&self, hash: &str, number: u64, sealed: &mut Vec<u8>, stop: &AtomicBool) -> Result<()> {
+		let response = self.agent.get(format!("{}/{number}", self.content_address(hash))).header("Authorization", self.authorization()).call().map_err(offline)?;
+		if response.status() != 200 {
+			return Err(not_sent(response));
 		}
-		Err(read_answer::<Value>(response, MAX_ANSWER_BYTES).err().unwrap_or_else(|| Error::Offline("It did not send the file".into())))
+		sealed.clear();
+		let body = response.into_body().into_with_config().limit(SEALED_CHUNK_BYTES as u64 + 1).reader();
+		Stoppable(body, stop).read_to_end(sealed).map_err(|error| Error::Offline(error.to_string()))?;
+		Ok(())
+	}
+
+	/// Decrypts content to a file, and makes sure that it is complete.
+	/// Fetches nothing if it is too large for that, and returns the number of its chunks instead.
+	pub fn download(&self, hash: &str, path: &Path) -> Result<Option<u64>> {
+		let body = match self.content(hash)? {
+			Content::Whole(body) => body,
+			Content::InChunks(count) => return Ok(Some(count)),
+		};
+		let file = File::create(path).map_err(|error| Error::at(path, &error))?;
+		self.crypt().open(hash, body.into_with_config().limit(MAX_SEALED_BYTES).reader(), &file)?;
+		// Otherwise a power cut could leave an empty file, which would look like an edit.
+		file.sync_all().map_err(|error| Error::at(path, &error))?;
+		Ok(None)
+	}
+
+	/// Returns nothing if the content is too large to be in memory.
+	pub fn download_bytes(&self, hash: &str) -> Result<Option<Vec<u8>>> {
+		let Content::Whole(body) = self.content(hash)? else { return Ok(None) };
+		let mut bytes = Vec::new();
+		self.crypt().open(hash, body.into_with_config().limit(MAX_SEALED_BYTES).reader(), &mut bytes)?;
+		Ok(Some(bytes))
+	}
+
+	fn content(&self, hash: &str) -> Result<Content> {
+		#[derive(Deserialize)]
+		struct InChunks {
+			chunks: u64,
+		}
+		let mut response = self.agent.get(self.content_address(hash)).header("Authorization", self.authorization()).call().map_err(offline)?;
+		match response.status().as_u16() {
+			200 => Ok(Content::Whole(response.into_body())),
+			409 => {
+				let InChunks { chunks } = response.body_mut().read_json().map_err(offline)?;
+				Ok(Content::InChunks(chunks))
+			}
+			_ => Err(not_sent(response)),
+		}
 	}
 
 	fn address(&self) -> String {
@@ -295,6 +359,11 @@ fn agent() -> Agent {
 		.user_agent("syncette")
 		.build()
 		.new_agent()
+}
+
+/// Reads why the server did not send a file.
+fn not_sent(response: http::Response<Body>) -> Error {
+	read_answer::<Value>(response, MAX_ANSWER_BYTES).err().unwrap_or_else(|| Error::Offline("It did not send the file".into()))
 }
 
 /// Reads an answer to a device that was connected.

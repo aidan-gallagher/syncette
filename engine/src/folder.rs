@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, Metadata};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::ops::Deref;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -11,13 +11,15 @@ use std::thread::sleep;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::crypt::Crypt;
-use crate::rules::{IGNORE_FILE, IgnoreRules, MAX_FILE_BYTES, OWN_FOLDER, conflict_path, is_own, is_syncable, stamp};
+use crate::rules::{IGNORE_FILE, IgnoreRules, OWN_FOLDER, conflict_path, is_own, is_syncable, stamp};
 use crate::{Error, Result};
 
 const KEEP_TRASH: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// A file that was changed more recently may not be complete yet. It could also change again without its time changing.
 const SETTLE: Duration = Duration::from_millis(60);
 const MAX_READS: usize = 20;
+/// While a file is read, looks this often whether it changed. Otherwise a large one that is still being written would be read in vain, many times.
+const LOOK_EVERY_BYTES: usize = 16 * 1024 * 1024;
 
 /// Tells whether a file changed without reading it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -178,8 +180,6 @@ impl Folder {
 				Some("links do not sync".into())
 			} else if !data.is_file() {
 				Some("it is not a normal file".into())
-			} else if data.len() > MAX_FILE_BYTES {
-				Some(format!("it is larger than {} MB", MAX_FILE_BYTES / 1_000_000))
 			} else {
 				scan.files.insert(path.clone(), Stat::from(&data));
 				None
@@ -203,9 +203,11 @@ impl Folder {
 					continue;
 				}
 			}
-			let hash = match File::open(self.full(path)).and_then(|file| crypt.hash_reader(file)) {
+			let settled = File::open(self.full(path)).and_then(|file| crypt.hash_reader(Settled { file, is_same: || self.stat(path) == Some(before), read: 0 }));
+			let hash = match settled {
 				Ok(hash) => hash,
 				Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+				Err(error) if error.kind() == ErrorKind::ResourceBusy => continue,
 				Err(error) => return Err(error),
 			};
 			if self.stat(path) == Some(before) {
@@ -225,6 +227,26 @@ impl Folder {
 		let folder = self.own("tmp");
 		fs::create_dir_all(&folder).map_err(|error| Error::at(&folder, &error))?;
 		Ok(Temporary(folder.join(FILES.fetch_add(1, Ordering::Relaxed).to_string())))
+	}
+
+	/// Where a large file is kept while it is fetched. Unlike a temporary one, it stays until it is complete, even if the program stops.
+	pub fn partial(&self, hash: &str) -> Result<PathBuf> {
+		// It comes from another device, and must not lead anywhere else.
+		if hash.is_empty() || !hash.bytes().all(|letter| letter.is_ascii_hexdigit()) {
+			return Err(Error::Local("its hash is not valid".into()));
+		}
+		let folder = self.own("partial");
+		fs::create_dir_all(&folder).map_err(|error| Error::at(&folder, &error))?;
+		Ok(folder.join(hash))
+	}
+
+	/// Removes what was fetched of large files, except of those with these hashes.
+	pub fn clean_partials(&self, is_wanted: impl Fn(&str) -> bool) {
+		for entry in fs::read_dir(self.own("partial")).into_iter().flatten().flatten() {
+			if !entry.file_name().to_str().is_some_and(&is_wanted) {
+				let _ = fs::remove_file(entry.path());
+			}
+		}
 	}
 
 	/// Puts a finished file in its place at once, so that no program ever reads half of it.
@@ -323,6 +345,28 @@ impl Folder {
 	}
 }
 
+/// Fails as soon as the file that it reads has changed.
+struct Settled<IsSame> {
+	file: File,
+	is_same: IsSame,
+	/// How much was read since the last look.
+	read: usize,
+}
+
+impl<IsSame: Fn() -> bool> Read for Settled<IsSame> {
+	fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+		if self.read >= LOOK_EVERY_BYTES {
+			self.read = 0;
+			if !(self.is_same)() {
+				return Err(ErrorKind::ResourceBusy.into());
+			}
+		}
+		let length = self.file.read(buffer)?;
+		self.read += length;
+		Ok(length)
+	}
+}
+
 /// The folders that a file is in, starting with the closest.
 pub fn parents(path: &str) -> impl Iterator<Item = &str> {
 	path.rmatch_indices('/').map(|(end, _)| &path[..end])
@@ -354,12 +398,10 @@ mod tests {
 			fs::write(root.path().join(path), path).unwrap();
 		}
 		symlink("a.md", root.path().join("link.md")).unwrap();
-		File::create(root.path().join("large")).unwrap().set_len(MAX_FILE_BYTES + 1).unwrap();
+		File::create(root.path().join("large")).unwrap().set_len(1 << 40).unwrap();
 		let scan = folder.scan(&IgnoreRules::new("private/")).unwrap();
-		assert_eq!(scan.files.keys().collect::<Vec<_>>(), [".git/x", ".hidden", IGNORE_FILE, "a.md", "b/.x", "b/c.md"]);
-		let mut blocked: Vec<_> = scan.blocked.iter().map(|(path, _)| path.as_str()).collect();
-		blocked.sort_unstable();
-		assert_eq!(blocked, ["large", "link.md"]);
+		assert_eq!(scan.files.keys().collect::<Vec<_>>(), [".git/x", ".hidden", IGNORE_FILE, "a.md", "b/.x", "b/c.md", "large"]);
+		assert_eq!(scan.blocked.iter().map(|(path, _)| path.as_str()).collect::<Vec<_>>(), ["link.md"]);
 	}
 
 	#[test]
@@ -374,6 +416,36 @@ mod tests {
 		fs::write(&path, "two").unwrap();
 		File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
 		assert_ne!(folder.stat("a.md"), Some(stat));
+	}
+
+	#[test]
+	fn stops_reading_a_file_that_changes() {
+		let root = tempfile::tempdir().unwrap();
+		let path = root.path().join("large");
+		fs::write(&path, "x").unwrap();
+		let looks = std::cell::Cell::new(0);
+		let is_same = || {
+			looks.set(looks.get() + 1);
+			looks.get() < 3
+		};
+		File::options().write(true).open(&path).unwrap().set_len(10 * LOOK_EVERY_BYTES as u64).unwrap();
+		let error = Crypt::random().hash_reader(Settled { file: File::open(&path).unwrap(), is_same, read: 0 }).unwrap_err();
+		assert_eq!((error.kind(), looks.get()), (ErrorKind::ResourceBusy, 3));
+	}
+
+	#[test]
+	fn keeps_only_the_partial_files_that_are_wanted() {
+		let (_root, folder) = folder();
+		for wrong in ["", "../a", "/etc/a", "a/b"] {
+			assert!(folder.partial(wrong).is_err());
+		}
+		let (a, b) = (folder.partial("aa").unwrap(), folder.partial("bb").unwrap());
+		for path in [&a, &b] {
+			fs::write(path, "x").unwrap();
+		}
+		folder.clean();
+		folder.clean_partials(|hash| hash == "aa");
+		assert_eq!((a.exists(), b.exists()), (true, false));
 	}
 
 	#[test]

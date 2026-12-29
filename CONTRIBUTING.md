@@ -27,7 +27,7 @@ You need Node.js 22.18 or later, and the current version of [Rust](https://rustu
 npm install
 npm run typecheck
 npm test                  # the server
-npm run test:client       # the command against the server, about a minute
+npm run test:client       # the command against the server, a few minutes
 cargo test --workspace    # merging, encryption, ignore rules and files
 RANDOM_RUNS=10 npx vitest run random   # three folders where anything happens at any time. Run it after changing how files sync
 ```

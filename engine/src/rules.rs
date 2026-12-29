@@ -9,7 +9,8 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 pub const OWN_FOLDER: &str = ".syncette";
 /// Says which files do not sync, with the same rules as `.gitignore`.
 pub const IGNORE_FILE: &str = ".syncetteignore";
-pub const MAX_FILE_BYTES: u64 = 50_000_000;
+/// Larger files travel in chunks, and in the background.
+pub const LARGE_BYTES: u64 = 50_000_000;
 /// Larger texts are not merged. If two devices change one, both versions are kept.
 pub const MAX_TEXT_BYTES: u64 = 5_000_000;
 

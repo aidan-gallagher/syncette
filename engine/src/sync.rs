@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::{fs, mem};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,9 +12,10 @@ use uuid::Uuid;
 use crate::folder::{Folder, Stat, parents};
 use crate::merge::{lost_lines, merge};
 use crate::report::Report;
-use crate::rules::{IGNORE_FILE, IgnoreRules, MAX_TEXT_BYTES, can_merge, conflict_path, is_syncable, join_rules};
+use crate::rules::{IGNORE_FILE, IgnoreRules, LARGE_BYTES, MAX_TEXT_BYTES, can_merge, conflict_path, is_syncable, join_rules};
 use crate::server::{FileInfo, Server, SetReply, TRANSFERS_AT_ONCE};
 use crate::state::{Record, State};
+use crate::transfers::{Status, Transfers, Way};
 use crate::{Error, Result};
 
 /// Each round can lead to another: merging a file means that it has to be sent.
@@ -33,6 +34,7 @@ pub struct Syncer {
 	folder: Folder,
 	state: State,
 	server: Server,
+	transfers: Transfers,
 	/// What the server has, or nothing if that has to be asked again.
 	remote: Option<HashMap<String, FileInfo>>,
 	/// For files that got text from another device: what they were before that, and when.
@@ -73,11 +75,15 @@ struct Plan {
 enum Source {
 	Bytes(Vec<u8>),
 	File(PathBuf),
+	/// Goes in the background.
+	Large,
 }
 
 impl Syncer {
-	pub fn new(folder: Folder, state: State, server: Server, report: Box<dyn FnMut(Report) + Send>) -> Self {
-		Self { folder, state, server, remote: None, arrivals: HashMap::new(), report, told: HashSet::new(), problems: BTreeMap::new() }
+	/// `wake` is called when a large file has arrived somewhere, and another sync can go on with it.
+	pub fn new(folder: Folder, state: State, server: Server, report: Box<dyn FnMut(Report) + Send>, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+		let transfers = Transfers::new(server.clone(), folder.clone(), wake);
+		Self { folder, state, server, transfers, remote: None, arrivals: HashMap::new(), report, told: HashSet::new(), problems: BTreeMap::new() }
 	}
 
 	pub fn report(&mut self, report: Report) {
@@ -102,12 +108,18 @@ impl Syncer {
 		&self.problems
 	}
 
-	/// Syncs everything once. Returns false if some files have to be tried again later.
+	/// Waits for a large file, but not longer than this. Returns false if none is on its way.
+	pub fn wait(&mut self, time: Duration) -> bool {
+		self.transfers.wait(time)
+	}
+
+	/// Syncs everything once. Returns false if some files have to be tried again later. Does not wait for large files.
 	pub fn sync(&mut self) -> Result<bool> {
 		if self.remote.is_none() {
 			self.remote = Some(self.server.list()?.into_iter().map(|file| (file.id.clone(), file)).collect());
 		}
 		self.problems.clear();
+		self.transfers.begin();
 		let mut failed = HashSet::new();
 		let mut is_done = true;
 		// The rules come first, so that nothing is sent that a rule from another device keeps private.
@@ -121,6 +133,7 @@ impl Syncer {
 			}
 		}
 		self.state.remove_unused_texts()?;
+		self.transfers.finish();
 		Ok(is_done && failed.is_empty())
 	}
 
@@ -293,6 +306,12 @@ impl Syncer {
 			.filter(|file| file.hash.is_some() && !self.state.records().contains_key(&file.id) && !failed.contains(&file.id) && is_in_scope(&file.path) && can_be_here(&file.path, None))
 			.map(|file| (file.path.as_str(), file))
 			.collect();
+		// They are not here yet, but their paths are taken.
+		let awaited: HashSet<&str> = remote
+			.values()
+			.filter(|file| file.hash.is_some() && failed.contains(&file.id) && !self.state.records().contains_key(&file.id))
+			.map(|file| file.path.as_str())
+			.collect();
 
 		for record in self.state.records().values() {
 			if failed.contains(&record.id) || !is_in_scope(&record.path) {
@@ -301,6 +320,9 @@ impl Syncer {
 			let mine = disk.hash(&record.path);
 			let Some(file) = remote.get(&record.id) else {
 				// The server has never had it, or lost it.
+				if awaited.contains(record.path.as_str()) {
+					continue;
+				}
 				if mine.is_none() || new_there.get(record.path.as_str()).is_some_and(|file| file.hash.as_ref() == mine) {
 					forgotten.insert(record.id.clone());
 				} else if !new_there.contains_key(record.path.as_str()) {
@@ -368,7 +390,7 @@ impl Syncer {
 				None => plan.fetch.push((*file).clone()),
 			}
 		}
-		for (path, seen) in disk.files.iter().filter(|(path, _)| !known.contains(path.as_str()) && !new_there.contains_key(path.as_str()) && !failed.contains(*path) && is_in_scope(path)) {
+		for (path, seen) in disk.files.iter().filter(|(path, _)| !known.contains(path.as_str()) && !new_there.contains_key(path.as_str()) && !awaited.contains(path.as_str()) && !failed.contains(*path) && is_in_scope(path)) {
 			let id = Uuid::new_v4().to_string();
 			plan.send.push(id.clone());
 			changed.push(Record { id, path: path.clone(), agreed_path: path.clone(), version: 0, hash: None, seen: Some(seen.clone()), sent: None });
@@ -399,13 +421,41 @@ impl Syncer {
 
 	fn fetch(&mut self, files: Vec<FileInfo>, disk: &mut Disk, failed: &mut HashSet<String>) -> Result<()> {
 		let (server, folder) = (self.server.clone(), self.folder.clone());
-		let files = files.into_iter().filter(|file| !failed.contains(&file.id)).collect();
+		let hash_of = |file: &FileInfo| file.hash.clone().expect("a file that exists");
+		let mut new = Vec::new();
+		for file in files.into_iter().filter(|file| !failed.contains(&file.id)).collect::<Vec<_>>() {
+			let result = match self.transfers.status(&Way::Down(hash_of(&file))) {
+				Status::Idle => {
+					new.push(file);
+					continue;
+				}
+				Status::Running => {
+					failed.insert(file.id);
+					continue;
+				}
+				Status::Done => self.folder.partial(&hash_of(&file)).and_then(|partial| self.place(&file, &partial, disk)),
+				Status::Failed(error) => Err(error),
+			};
+			result.or_else(|error| self.fail(&file.id, &file.path, error, failed))?;
+		}
 		let download = |file: FileInfo| {
-			let result = folder.temporary().and_then(|temporary| server.download(file.hash.as_deref().expect("a file that exists"), &temporary).map(|()| temporary));
+			let result = folder.temporary().and_then(|temporary| server.download(&hash_of(&file), &temporary).map(|chunks| (temporary, chunks)));
 			(file, result)
 		};
-		in_parallel(files, download, |(file, result)| {
-			result.and_then(|temporary| self.place(&file, &temporary, disk)).or_else(|error| self.fail(&file.id, &file.path, error, failed))
+		in_parallel(new, download, |(file, result)| {
+			let result = match result {
+				Ok((_, Some(chunks))) => {
+					if self.transfers.fetch(&hash_of(&file), chunks) {
+						self.report(Report::Receiving(file.path));
+					}
+					// The rest of this sync leaves it alone.
+					failed.insert(file.id);
+					return Ok(());
+				}
+				Ok((temporary, None)) => self.place(&file, &temporary, disk),
+				Err(error) => Err(error),
+			};
+			result.or_else(|error| self.fail(&file.id, &file.path, error, failed))
 		})
 	}
 
@@ -422,8 +472,15 @@ impl Syncer {
 		if let Some(record) = known.as_ref().filter(|_| !is_deleted_here) {
 			base = self.base_text(&self.with_true_base(record)?)?;
 			if let Some((stat, hash)) = mine.as_ref().filter(|(_, hash)| Some(hash) != record.hash.as_ref()) {
-				let Some(ours) = self.folder.read(self.server.crypt(), &path, hash) else { return Ok(()) };
-				let ours = String::from_utf8(ours).ok().filter(|_| stat.size <= MAX_TEXT_BYTES);
+				// A large one must not be in memory, and only a text is merged.
+				let ours = if can_merge(&path) && stat.size <= MAX_TEXT_BYTES {
+					let Some(ours) = self.folder.read(self.server.crypt(), &path, hash) else { return Ok(()) };
+					String::from_utf8(ours).ok()
+				} else if self.folder.stat(&path) == Some(*stat) {
+					None
+				} else {
+					return Ok(());
+				};
 				merged = match (&base, &ours, &theirs) {
 					(Some(base), Some(ours), Some(theirs)) => {
 						// Half of one rule and half of another would be a rule that nobody wrote.
@@ -489,7 +546,7 @@ impl Syncer {
 			return Ok(Some(text));
 		}
 		match self.server.download_bytes(hash) {
-			Ok(bytes) => Ok(String::from_utf8(bytes).ok().filter(|text| text.len() as u64 <= MAX_TEXT_BYTES)),
+			Ok(bytes) => Ok(bytes.and_then(|bytes| String::from_utf8(bytes).ok()).filter(|text| text.len() as u64 <= MAX_TEXT_BYTES)),
 			Err(Error::Refused(_) | Error::Local(_)) => Ok(None),
 			Err(error) => Err(error),
 		}
@@ -580,13 +637,26 @@ impl Syncer {
 	fn send_contents(&mut self, changes: Vec<FileInfo>, disk: &Disk, failed: &mut HashSet<String>) -> Result<()> {
 		let mut jobs = Vec::new();
 		let mut lost = Vec::new();
-		let (folder, crypt, arrivals) = (&self.folder, self.server.crypt(), &mut self.arrivals);
+		let mut stuck = Vec::new();
+		let (folder, crypt, arrivals, transfers) = (&self.folder, self.server.crypt(), &mut self.arrivals, &mut self.transfers);
 		self.state.together(|state| {
 			for change in changes {
 				let (Some(hash), Some((stat, _))) = (&change.hash, disk.files.get(&change.path)) else { continue };
 				let Some(record) = state.records().get(&change.id).cloned() else { continue };
 				let is_text = can_merge(&change.path) && stat.size <= MAX_TEXT_BYTES;
-				let source = if is_text || stat.size <= SMALL_BYTES {
+				let source = if stat.size > LARGE_BYTES {
+					match transfers.status(&Way::Up(hash.clone())) {
+						Status::Idle | Status::Done => Source::Large,
+						Status::Running => {
+							failed.insert(change.id);
+							continue;
+						}
+						Status::Failed(error) => {
+							stuck.push((change, error));
+							continue;
+						}
+					}
+				} else if is_text || stat.size <= SMALL_BYTES {
 					// It changed again if this fails. The next round sends it.
 					let Some(bytes) = folder.read(crypt, &change.path, hash) else { continue };
 					Source::Bytes(bytes)
@@ -614,6 +684,9 @@ impl Syncer {
 			Ok(())
 		})?;
 		lost.into_iter().for_each(|report| self.report(report));
+		for (change, error) in stuck {
+			self.fail(&change.id, &change.path, error, failed)?;
+		}
 
 		let (server, folder) = (self.server.clone(), self.folder.clone());
 		let upload = |(change, source): (FileInfo, Source)| {
@@ -621,6 +694,7 @@ impl Syncer {
 			let upload = || match &source {
 				Source::Bytes(bytes) => server.upload(hash, bytes),
 				Source::File(path) => server.upload_file(hash, path, &folder.temporary()?),
+				Source::Large => unreachable!("a large file goes in the background"),
 			};
 			let send = || {
 				if matches!(source, Source::Bytes(_)) {
@@ -629,20 +703,28 @@ impl Syncer {
 				}
 				// Asks first whether the server has the content already, because it is large.
 				let reply = server.set(&change)?;
-				if !reply.needs_content {
+				if !reply.needs_content || matches!(source, Source::Large) {
 					return Ok(reply);
 				}
 				upload()?;
 				server.set(&change)
 			};
 			let reply = send();
-			(change, reply)
+			(change, reply, matches!(source, Source::Large))
 		};
-		in_parallel(jobs, upload, |(change, reply)| {
+		in_parallel(jobs, upload, |(change, reply, is_large)| {
 			let is_edited = self.folder.stat(&change.path) != disk.files.get(&change.path).map(|(stat, _)| *stat);
 			match reply {
 				// It was edited during the upload, so the content was not what it should be. The next round sends it.
 				Err(Error::Refused(_) | Error::Local(_)) if is_edited => Ok(()),
+				Ok(reply) if is_large && reply.needs_content => {
+					if self.transfers.send(change.hash.as_deref().expect("content to send"), self.folder.full(&change.path)) {
+						self.report(Report::Sending(change.path));
+					}
+					// The rest of this sync leaves it alone.
+					failed.insert(change.id);
+					Ok(())
+				}
 				reply => self.note(&change, reply, failed),
 			}
 		})

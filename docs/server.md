@@ -14,7 +14,7 @@ With whole files:
 - Encryption stays simple, because the server never has to change a file.
 - Old versions are easy to keep.
 
-**The cost:** each save sends the whole file instead of only the change. Most files are a few KB, so this hardly matters.
+**The cost:** each save sends the whole file instead of only the change. Most files are a few KB, so this hardly matters. It does for a large file that changes often.
 
 ## How a change syncs
 
@@ -54,7 +54,8 @@ To merge, a device compares three texts: its own, the server's, and the version 
 |---|---|
 | The list of files: ID, encrypted path, version, the hash of the content, and a [proof](encryption.md#proofs) that a device made it | The vault's Durable Object |
 | The encrypted content of every file, stored under its hash | The R2 bucket |
-| Old versions from the last 30 days | The list in the Durable Object, the content in the bucket |
+| Old versions from the last 30 days, or from the last day for files over 50 MB | The list in the Durable Object, the content in the bucket |
+| Which chunks of an unfinished upload are there | The vault's Durable Object |
 | The vault's name, devices with their names, and used invites | The vault's Durable Object |
 | The key that signs access codes, the list of vaults, and used invites for new vaults | A Durable Object for the whole server |
 | The vault's key, locked, for each unused invite, for at most ten minutes | The vault's Durable Object |
@@ -65,6 +66,15 @@ A device sends the SHA-256 of the encrypted content with each upload, and the bu
 
 **Old versions:** you may save a file hundreds of times in an hour. While one device keeps saving a file, the server keeps one version about every 10 minutes. It always keeps the last version from before another device's change, because that is the one you want when something is overwritten.
 
+### Large files
+
+Cloudflare accepts at most 100 MB in one request. So devices send files over 50 MB in **chunks** of 16 MiB, and the bucket keeps each chunk as an object of its own. A file can have any number of chunks, so there is no largest size.
+
+- **A file counts once all of its chunks are there.** Until then, the server answers a `set` as if it had none of it.
+- **An upload can stop and go on.** The device asks with `chunks` which ones are there, and sends the others. The server forgets an upload if no chunk comes for 7 days.
+- **Downloads work the same way.** If a device asks for the whole content, the server answers with the number of chunks (status 409). Each chunk then has its own address.
+- **Old versions go after a day,** because a large file that changes often would fill the bucket.
+
 ## What the server is asked
 
 `src/protocol.ts` describes each request.
@@ -74,7 +84,8 @@ A device sends the SHA-256 of the encrypted content with each upload, and the bu
 | `list` | Returns every file's ID, path, version, hash and proof, including deleted files |
 | `set` | Creates, changes, moves or deletes a file, if the device had its latest version and no other file has the path |
 | `versions` | Returns the versions of a file that the server still has |
-| Upload, download | Sends or fetches encrypted content by its hash |
+| Upload, download | Sends or fetches encrypted content by its hash, or one chunk of it |
+| `chunks` | Returns which chunks of a large content the server has |
 | `invite` | Takes the locked key for one more device, and makes a code that lets that device join |
 | `devices`, `removeDevice` | Lists the vault's devices, or removes one |
 

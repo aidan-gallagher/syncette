@@ -52,6 +52,8 @@ export interface Calls {
 	invite: { request: string; result: string };
 	devices: { request: undefined; result: Device[] };
 	removeDevice: { request: string; result: null };
+	/** The numbers of the chunks that the server has of the large content with this hash, or null if it has all of it. */
+	chunks: { request: string; result: number[] | null };
 }
 
 export type Call = { [Type in keyof Calls]: { type: Type; request?: Calls[Type]["request"] } }[keyof Calls];
@@ -65,7 +67,9 @@ export const REMOVED = 4001;
 /** What a device hears over its WebSocket: a file that another device changed. */
 export type ServerMessage = { type: "file"; file: FileInfo };
 
-/** An upload has to fit in what Cloudflare lets a Worker receive. Devices sync files of up to 50 MB, which are a little larger once they are encrypted. */
+/** An upload has to fit in what Cloudflare lets a Worker receive. Devices send files of up to 50 MB at once, which are a little larger when they are encrypted. They send larger ones in chunks of 16 MiB. */
 export const MAX_UPLOAD_BYTES = 50_100_000;
+/** The answer to a download of content that has to be fetched in chunks. Clients from before there were chunks show the error to their user. */
+export type InChunks = { error: string; chunks: number };
 /** The header of an upload that has the SHA-256 of what is sent, in hexadecimal. */
 export const CHECKSUM = "Checksum";

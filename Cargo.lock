@@ -1427,6 +1427,7 @@ dependencies = [
  "ignore",
  "notify",
  "rusqlite",
+ "rustix",
  "rustls",
  "rustls-platform-verifier",
  "serde",

@@ -174,14 +174,12 @@ describe.concurrent("syncing once", () => {
 		for (const path of [".syncette/bad", ".SYNCETTE", "a", ".SyncetteIgnore", "bad"]) expect(folder.has(path)).toBe(false);
 	});
 
-	it("leaves links and files that are too large alone", async () => {
+	it("leaves links alone", async () => {
 		const vault = await newVault();
 		const folder = new Folder();
 		folder.write("a.md", "a");
-		folder.write("large.bin", Buffer.alloc(50_000_001));
 		symlinkSync("/etc/hostname", folder.full("link.md"));
 		const stdout = await connectFolder(folder, await link(vault));
-		expect(stdout).toContain("Cannot sync large.bin: it is larger than 50 MB");
 		expect(stdout).toContain("Cannot sync link.md: links do not sync");
 		expect(await paths(vault)).toEqual(["a.md"]);
 	});

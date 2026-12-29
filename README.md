@@ -6,7 +6,7 @@
 
 - **Quick:** a file that you save on one device reaches the others in a second or two.
 - **Works offline:** edit the same file on two devices, and Syncette merges both edits when you're back online.
-- **Still your files:** they stay ordinary files on every device. Any type syncs, up to 50 MB each.
+- **Still your files:** they stay ordinary files on every device. Any type syncs, of any size.
 - **Encrypted:** your devices encrypt files and their names before they leave, so the server cannot read them. [What that protects, and what it does not](docs/encryption.md)
 - **Your own server:** it runs in your Cloudflare account, and Syncette talks to nothing else.
 - **Light:** the background program uses about 12 MB of memory, and next to no processor time while nothing changes.
@@ -115,7 +115,7 @@ If you have several folders, add the folder at the end of `add-device` and `remo
 
 **In a script, or from an AI agent:** add `--json` to any command. [What it prints](docs/laptop-client.md#for-scripts-and-agents)
 
-**Leave files out:** list them in a file called `.syncetteignore` in the folder, with the same rules as `.gitignore`. That file syncs, so it counts on every device. Everything else syncs, hidden files too, except Syncette's own `.syncette` folder, links, and files larger than 50 MB.
+**Leave files out:** list them in a file called `.syncetteignore` in the folder, with the same rules as `.gitignore`. That file syncs, so it counts on every device. Everything else syncs, hidden files too, except Syncette's own `.syncette` folder and links.
 
 Some hidden files are better left out:
 

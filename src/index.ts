@@ -2,7 +2,7 @@ import { MIN_KEY_LENGTH } from "./auth.ts";
 import type { Auth } from "./auth.ts";
 import { invitePage, lockedPage, newVaultPage, signInPage, vaultsPage } from "./pages.ts";
 import { API, CHECKSUM, MAX_UPLOAD_BYTES } from "./protocol.ts";
-import type { Call } from "./protocol.ts";
+import type { Call, InChunks } from "./protocol.ts";
 import { serverAuth, theServer } from "./server.ts";
 import { cleanName, contentKey, isHash } from "./vault.ts";
 
@@ -41,8 +41,8 @@ export default {
 		const [vault, action, ...rest] = pathname.slice(API.length + 1).split("/");
 		if (!pathname.startsWith(`${API}/`) || !vault || !action) return new Response("Not found", { status: 404 });
 
-		if (action === "files" && rest.length === 1) {
-			return await answerFile(request, env, ctx, vault, rest[0]!);
+		if (action === "files" && (rest.length === 1 || rest.length === 2)) {
+			return await answerFile(request, env, ctx, vault, rest[0]!, rest[1]);
 		}
 		if (rest.length > 0) return new Response("Not found", { status: 404 });
 
@@ -99,33 +99,44 @@ async function answerOwner(request: Request, env: Cloudflare.Env, ctx: Execution
 	return newVaultPage(`${origin}/invite#start=${(await auth.invite()).code}`);
 }
 
-/** Stores or returns the content of a file. Goes past the vault's Durable Object, which would have to hold all of it in memory. */
-async function answerFile(request: Request, env: Cloudflare.Env, ctx: ExecutionContext, vault: string, hash: string): Promise<Response> {
+/** Stores or returns the content of a file, or one chunk of it. Goes past the vault's Durable Object, which would have to hold all of it in memory. */
+async function answerFile(request: Request, env: Cloudflare.Env, ctx: ExecutionContext, vault: string, hash: string, chunk?: string): Promise<Response> {
 	const device = await (await serverAuth(env, ctx.exports)).deviceOf(vault, bearer(request));
 	const theVault = ctx.exports.FileVault.getByName(vault);
 	if (!device || !(await theVault.hasDevice(device))) return refuse(NOT_CONNECTED);
-	if (!isHash(hash)) return new Response("Not found", { status: 404 });
-	const key = contentKey(vault, hash);
+	if (!isHash(hash) || (chunk !== undefined && !isNumber(chunk))) return new Response("Not found", { status: 404 });
+	const key = contentKey(vault, hash, chunk);
 
 	if (request.method === "PUT") {
 		const size = Number(request.headers.get("Content-Length") ?? NaN);
 		if (!(size <= MAX_UPLOAD_BYTES)) return Response.json({ error: "The file is too large" }, { status: 413 });
 		const checksum = request.headers.get(CHECKSUM);
 		if (!isHash(checksum)) return Response.json({ error: "The checksum is missing" }, { status: 400 });
+		const count = new URL(request.url).searchParams.get("of") ?? "";
+		if (chunk !== undefined && !(isNumber(count) && Number(chunk) < Number(count))) return Response.json({ error: "The number of chunks is wrong" }, { status: 400 });
 		try {
 			// The bucket refuses content that does not match its checksum. Whether it matches the hash is for devices to check, because only they can.
 			await env.FILES.put(key, size === 0 ? "" : request.body, { sha256: checksum });
 		} catch (error) {
 			return Response.json({ error: String(error) }, { status: 400 });
 		}
-		await theVault.addContent(hash);
+		if (chunk === undefined) await theVault.addContent(hash);
+		else await theVault.addChunk(hash, Number(chunk), Number(count));
 		return Response.json({ result: null });
 	}
 
 	const file = request.method === "GET" && (await env.FILES.get(key));
-	if (!file) return Response.json({ error: "The server does not have this file" }, { status: 404 });
+	if (!file) {
+		const chunks = chunk === undefined ? await theVault.chunksOf(hash) : null;
+		if (chunks === null) return Response.json({ error: "The server does not have this file" }, { status: 404 });
+		const answer: InChunks = { error: "it is too large for this version of Syncette. Update Syncette on this device", chunks };
+		return Response.json(answer, { status: 409 });
+	}
 	return new Response(file.body, { headers: { "Content-Type": "application/octet-stream", "Content-Length": String(file.size) } });
 }
+
+/** Leaves no two ways to write one number, because it becomes part of a key in the bucket. */
+const isNumber = (text: string) => /^(0|[1-9]\d{0,8})$/.test(text);
 
 const bearer = (request: Request) => request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? "";
 

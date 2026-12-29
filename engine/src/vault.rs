@@ -3,6 +3,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File, TryLockError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::sleep;
 use std::time::Duration;
@@ -13,12 +14,15 @@ use crate::crypt::is_secret;
 use crate::folder::Folder;
 use crate::live::Event;
 use crate::report::Report;
-use crate::rules::OWN_FOLDER;
+use crate::rules::{LARGE_BYTES, OWN_FOLDER};
 use crate::server::{self, Access, Device, Server};
 use crate::state::{Record, State};
 use crate::sync::Syncer;
 use crate::watch::{Look, watch};
 use crate::{Error, Result};
+
+/// While a single sync waits for large files, it syncs the others again this often.
+const SYNC_EVERY: Duration = Duration::from_secs(30);
 
 /// A folder, and where to keep what this device knows about it.
 #[derive(Clone)]
@@ -144,7 +148,9 @@ pub fn waiting(place: &Place) -> Result<usize> {
 	for (path, stat) in &scan.files {
 		let is_sent = records.get(path.as_str()).is_some_and(|record| {
 			let is_seen = record.seen.as_ref().filter(|(seen, _)| seen == stat);
-			let hash = is_seen.map(|(_, hash)| hash.clone()).or_else(|| folder.hash(server.crypt(), path).ok().flatten().map(|(_, hash)| hash));
+			// Reading a large file takes long, and it most likely did change.
+			let read = || if stat.size > LARGE_BYTES { None } else { folder.hash(server.crypt(), path).ok().flatten().map(|(_, hash)| hash) };
+			let hash = is_seen.map(|(_, hash)| hash.clone()).or_else(read);
 			record.agreed_path == *path && hash.is_some() && hash == record.hash
 		});
 		count += usize::from(!is_sent);
@@ -171,7 +177,9 @@ pub fn disconnect(place: &Place, even_offline: bool) -> Result<()> {
 			_ => {}
 		}
 	}
-	let _ = fs::remove_dir_all(place.state.join("tmp"));
+	for name in ["tmp", "partial"] {
+		let _ = fs::remove_dir_all(place.folder.join(OWN_FOLDER).join(name));
+	}
 	// Leaves nothing behind, unless there is something in the trash.
 	if !place.state.join("trash").exists() && fs::remove_file(place.state.join(".gitignore")).is_ok() {
 		let _ = fs::remove_dir(&place.state);
@@ -236,13 +244,23 @@ impl Vault {
 		let lock = lock(place)?;
 		let folder = Folder::open(&root)?;
 		folder.clean();
-		Ok(Self { syncer: Syncer::new(folder, state, server.clone(), Box::new(report)), server, root, events: mpsc::channel(), _lock: lock })
+		let events = mpsc::channel();
+		let sender = events.0.clone();
+		let wake = Arc::new(move || {
+			let _ = sender.send(Event::Asked);
+		});
+		Ok(Self { syncer: Syncer::new(folder, state, server.clone(), Box::new(report), wake), server, root, events, _lock: lock })
 	}
 
-	/// Syncs once. Returns false if some files could not be synced.
+	/// Syncs once, and waits until large files have arrived too. Returns false if some files could not be synced.
 	pub fn sync(&mut self) -> Result<bool> {
-		self.syncer.forget_remote();
-		self.syncer.sync()
+		loop {
+			self.syncer.forget_remote();
+			let is_done = self.syncer.sync()?;
+			if !self.syncer.wait(SYNC_EVERY) {
+				return Ok(is_done);
+			}
+		}
 	}
 
 	/// The files that could not sync the last time, with the reason.

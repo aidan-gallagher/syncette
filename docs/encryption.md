@@ -129,6 +129,10 @@ To decrypt, split the result into pieces of 65,552 bytes, and decrypt each with 
 
 **Check the hash before you upload.** The same key and nonces must never encrypt two different contents. If a file changes while you encrypt it, its hash no longer matches, so throw the result away without sending any of it.
 
+**Larger contents** are encrypted in the same way, but travel in chunks. Every chunk has 256 parts, which are 16,781,312 bytes when encrypted, except the last one, which has the rest. Syncette does this with contents over 50,000,000 bytes, and the server accepts at most 50,100,000 bytes at once.
+
+To send a chunk without encrypting the whole content first, read the whole content once, check its hash, and note a SHA-256 of each chunk. Before you encrypt a chunk, check that it still has that SHA-256.
+
 ### Paths
 
 A path is encrypted as a whole, with `/` between folders:
@@ -178,7 +182,9 @@ A new client sends these requests. `src/protocol.ts` and [the server's page](ser
 | `POST /v4/vaults/<vault>/join` | `{code, device}` | `{vault, name, token, locked}`. `name` can be `null` |
 | `POST /v4/vaults/<vault>/call` | `{type, request}` | `{result}` or `{error}` |
 | `PUT /v4/vaults/<vault>/files/<hash>` | The encrypted content, and its SHA-256 in hexadecimal in the header `Checksum` | `{result}` or `{error}` |
-| `GET /v4/vaults/<vault>/files/<hash>` | Nothing | The encrypted content |
+| `GET /v4/vaults/<vault>/files/<hash>` | Nothing | The encrypted content. If it is in chunks, `{error, chunks}` with status 409, where `chunks` is how many |
+| `PUT /v4/vaults/<vault>/files/<hash>/<number>?of=<count>` | One encrypted chunk, counted from 0, and its SHA-256 in the header `Checksum` | `{result}` or `{error}` |
+| `GET /v4/vaults/<vault>/files/<hash>/<number>` | Nothing | One encrypted chunk |
 
 All but the first two need the header `Authorization: Bearer <token>`.
 
