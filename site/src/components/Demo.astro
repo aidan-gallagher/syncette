@@ -38,9 +38,13 @@
 			</div>
 		</div>
 		<div class="device agent">
-			<p class="who">Your agent</p>
-			<div class="chat"></div>
-			<div class="box"><span class="composer"></span></div>
+			<div class="app">
+				<p class="head"><b>Muse</b><span class="status"></span></p>
+				<div class="talk"><div class="chat"></div></div>
+				<div class="box"><div class="field"><span class="composer"></span></div></div>
+			</div>
+			<div class="unit"><i class="light"></i><i class="light"></i><p>Your AI agent’s VM</p></div>
+			<div class="unit" aria-hidden="true"><i class="light"></i><i class="light"></i><div class="bays">{Array.from({ length: 7 }, () => <i></i>)}</div></div>
 		</div>
 		<div class="device phone">
 			<div class="top">
@@ -80,7 +84,7 @@
 </div>
 
 <style>
-	.demo { position: relative; isolation: isolate; padding-top: 3.25rem; }
+	.demo { position: relative; isolation: isolate; overflow-x: clip; padding-top: 3.25rem; }
 	.demo::before { content: ""; position: absolute; inset: -14rem 0; z-index: -2; background: radial-gradient(min(44rem, 50%) 24rem at 58% 42%, #ff7a1a38, transparent); pointer-events: none; }
 
 	.diagram { position: relative; display: grid; grid-template: "laptop server phone" auto "laptop agent phone" 1fr / minmax(0, 1fr) 20.5rem 16rem; row-gap: 4.75rem; }
@@ -109,18 +113,39 @@
 	.top { display: flex; align-items: center; justify-content: space-between; padding: .7rem 1.4rem 0; font-size: .9rem; font-weight: 600; }
 	.tools { display: flex; justify-content: space-around; padding: .5rem 1.2rem .8rem; border-top: 1px solid #333; color: #a3a3a3; font-size: 1.15rem; line-height: 1.4; }
 
-	.agent { grid-area: agent; align-self: stretch; justify-self: center; display: flex; flex-direction: column; width: 17rem; min-height: 21rem; margin-bottom: 1.4rem; padding: .8rem; border-radius: 1.1rem; font-size: .92rem; line-height: 1.4; }
-	.who { margin: 0 .2rem .6rem; font-weight: 600; }
-	.chat { flex: 1; display: flex; flex-direction: column; gap: .4rem; }
-	.chat :global(p) { max-width: 92%; margin: 0; }
-	.chat :global(.you) { align-self: end; padding: .5rem .8rem; border-radius: 1rem 1rem .25rem 1rem; background: #35302b; }
-	.chat :global(.reply) { padding: .3rem .2rem; }
-	.chat :global(:is(.read, .edited)) { padding: 0 .2rem; color: var(--quiet); font-size: .82rem; }
-	.chat :global(:is(.read, .edited))::before { color: var(--faint); }
+	/* A chat app in the style of Muse, and under it the server that the agent runs on. */
+	.agent { --bubble: #25272c; --card: #1b1d21; --rim: #30333a; --dim: #949aa3; grid-area: agent; align-self: stretch; justify-self: center; display: flex; flex-direction: column; width: 17.5rem; margin-bottom: 1.4rem; border-radius: 1.1rem; background: #121316; font-size: .92rem; line-height: 1.4; }
+	.app { flex: 1; display: flex; flex-direction: column; padding: .8rem; }
+	.head { display: flex; flex-direction: column; align-items: center; margin: 0 0 .8rem; line-height: 1.3; }
+	.head::before { content: ""; width: 2.3rem; height: 2.3rem; margin-bottom: .3rem; border-radius: 50%; background: radial-gradient(circle at 32% 28%, #a9d4ff, #2f7df0 55%, #1746a8); }
+	.head b { font-weight: 650; }
+	.status { color: var(--dim); font-size: .8rem; white-space: nowrap; }
+	.talk { flex: 1; display: grid; }
+	.chat { grid-area: 1 / 1; display: flex; flex-direction: column; gap: .4rem; min-width: 0; }
+	/* The whole chat, unseen. It keeps its place free, so that nothing below moves. */
+	.chat:global(.room) { visibility: hidden; }
+	.chat :global(p) { margin: 0; }
+	.chat :global(:is(.you, .reply)) { max-width: 92%; padding: .45rem .8rem; border-radius: 1.1rem; }
+	.chat :global(.you) { align-self: end; background: #1f5fbf; color: #fff; }
+	.chat :global(.reply) { align-self: start; background: var(--bubble); }
+	.chat :global(.card) { padding: .6rem .7rem; border: 1px solid var(--rim); border-radius: .9rem; background: var(--card); font-size: .78rem; overflow-wrap: anywhere; }
+	.chat :global(.card)::before { content: "Your files"; display: block; margin-bottom: .3rem; padding-left: 1.5rem; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234c9bff' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 6h6l2 2.500h10V19H3z'/%3E%3C/svg%3E") left / 1.1rem no-repeat; font-size: .85rem; font-weight: 600; }
+	.chat :global(:is(.read, .edited))::before { color: var(--dim); }
 	.chat :global(.read)::before { content: "Read "; }
 	.chat :global(.edited)::before { content: "Edited "; }
-	.box { min-height: 2.4rem; margin-top: .6rem; padding: .5rem .8rem; border: 1px solid var(--line); border-radius: 1.2rem; }
-	.composer:empty::before { content: "Message your agent"; color: var(--faint); }
+	/* A long message grows upwards, over the empty chat. */
+	.box { position: relative; height: 2.4rem; margin-top: .6rem; }
+	.field { position: absolute; inset: auto 0 0; display: flex; gap: .5rem; min-height: 2.4rem; padding: .5rem .8rem; border: 1px solid var(--rim); border-radius: 1.2rem; background: var(--card); }
+	.field::before { content: "+"; color: var(--dim); }
+	.composer:empty::before { content: "Message"; color: var(--dim); }
+
+	.unit { display: flex; align-items: center; gap: .45rem; padding: .7rem .9rem; border-top: 2px solid #000; background: linear-gradient(#2c2622, #1b1815); }
+	.unit:last-child { border-radius: 0 0 1.05rem 1.05rem; }
+	.unit p { margin: 0; font-weight: 600; line-height: 1.3; }
+	.light { flex: none; width: .42rem; height: .42rem; border-radius: 50%; background: #58d68d; box-shadow: 0 0 .5rem #58d68d; }
+	.light + .light { background: var(--orange); box-shadow: 0 0 .5rem var(--orange); }
+	.bays { flex: 1; display: flex; gap: .22rem; margin-left: .3rem; }
+	.bays i { flex: 1; height: .8rem; border: 1px solid #000; border-radius: 2px; background: linear-gradient(#4a423b, #2f2924); }
 
 	.flight { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin-right: -.5rem; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: none; color: var(--quiet); }
 	.flight:hover { color: var(--ink); }
@@ -170,8 +195,9 @@
 		.diagram { grid-template: "laptop laptop" auto "server server" auto "phone agent" auto / minmax(0, 1.2fr) minmax(0, 1fr); gap: 3.25rem 1.6rem; justify-items: center; }
 		.laptop { width: min(100%, 32rem); grid-template-columns: 7rem minmax(0, 1fr); }
 		.phone, .agent { width: min(100%, 17rem); }
-		.agent { align-self: stretch; margin: 0; padding: .6rem; font-size: .8rem; }
-		.chat :global(:is(.read, .edited)) { font-size: .7rem; overflow-wrap: anywhere; }
+		.agent { margin: 0; font-size: .8rem; }
+		.app { padding: .7rem; }
+		.chat :global(.card) { font-size: .72rem; }
 		.title { margin-inline: 1rem; font-size: 1.35rem; }
 		.ink, textarea { padding-inline: 1rem; }
 		.caption { flex-wrap: wrap; }
@@ -179,11 +205,11 @@
 		.hint { min-height: 2.7em; font-size: 1.15rem; }
 	}
 
-	/* Narrow notes wrap onto more lines. This leaves room for all of them, and for the whole chat, so that nothing below moves. */
+	/* Narrow notes wrap onto more lines. This leaves room for all of them, so that nothing below moves. */
 	textarea { min-height: calc(var(--lines, 0) * 1lh + 1.25rem); }
 	@media (60rem < width <= 66rem) { .laptop { --lines: 15; } }
 	@media (max-width: 27rem) { .laptop { --lines: 13; } .phone { --lines: 15; } }
-	@media (max-width: 22.4rem) { .laptop { --lines: 15; } .phone { --lines: 17; } .agent { min-height: 32rem; } }
+	@media (max-width: 22.4rem) { .laptop { --lines: 15; } .phone { --lines: 17; } }
 
 	/* Nothing plays by itself then, so there are only the arrows. */
 	@media (prefers-reduced-motion: reduce) { .play { display: none !important; } }

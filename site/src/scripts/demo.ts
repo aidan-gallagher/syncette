@@ -18,15 +18,16 @@ const DINNER = { after: "Meet John at his flat", text: "\n19:00 Dinner, Trattori
 const add = (note: string, { after, text }: typeof PLAN) => note.replace(after, after + text);
 /** The note at each version of the story. The server starts with version 1. */
 const NOTES = ["", START, add(START, PLAN), add(add(START, PLAN), DINNER)];
-type Line = [from: "you" | "read" | "edited" | "reply", text: string];
+type Line = [from: "you" | "read" | "edited" | "reply", text: string, status: string];
+const IDLE = "Online";
 const CHAT: Line[] = [
-	["you", QUESTION],
-	["read", "Projects/London trip.md"],
-	["read", "Resources/People/John.md"],
-	["edited", "Projects/London trip.md"],
-	["reply", "Booked Trattoria Rosa in Clapham for 19:00. It’s in your London trip."],
+	["you", QUESTION, "Thinking…"],
+	["read", "Projects/London trip.md", "Reading files…"],
+	["read", "Resources/People/John.md", "Reading files…"],
+	["edited", "Projects/London trip.md", "Updating trip…"],
+	["reply", "Booked Trattoria Rosa in Clapham for 19:00. It’s in your London trip.", "Dinner booked"],
 ];
-const OWNERS = { laptop: "Your laptop", phone: "Your phone", agent: "Your agent" };
+const OWNERS = { laptop: "Your laptop", phone: "Your phone", agent: "Your AI agent’s VM" };
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 type IsOver = () => boolean;
@@ -45,12 +46,28 @@ type Step = {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, calm ? 0 : ms));
 const scrambled = () => Array.from({ length: NAME.length }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join("");
 
+/** Adds a line to a chat. What the agent does with files goes on a card. */
+function append(chat: HTMLElement, [from, text]: Line) {
+	const line = document.createElement("p");
+	line.className = from;
+	line.textContent = text;
+	if (from === "you" || from === "reply") return chat.append(line);
+	let card = chat.querySelector(".card");
+	if (!card) {
+		card = document.createElement("div");
+		card.className = "card";
+		chat.append(card);
+	}
+	card.append(line);
+}
+
 class Device {
 	/** The agent has no text box. It shows a chat instead. */
 	readonly input: HTMLTextAreaElement | null;
 	private readonly ink: HTMLElement | null;
 	private readonly chat: HTMLElement | null;
 	readonly composer: HTMLElement | null;
+	private readonly status: HTMLElement | null;
 	private value = "";
 	/** The version that this device and the server last agreed on. A merge starts from its text. */
 	base = "";
@@ -64,6 +81,14 @@ class Device {
 		this.ink = element.querySelector<HTMLElement>(".ink");
 		this.chat = element.querySelector<HTMLElement>(".chat");
 		this.composer = element.querySelector<HTMLElement>(".composer");
+		this.status = element.querySelector<HTMLElement>(".status");
+		if (this.chat) {
+			const room = this.chat.cloneNode() as HTMLElement;
+			room.classList.add("room");
+			room.ariaHidden = "true";
+			for (const line of CHAT) append(room, line);
+			this.chat.after(room);
+		}
 		this.input?.addEventListener("scroll", () => (this.ink!.scrollTop = this.input!.scrollTop));
 	}
 
@@ -80,15 +105,20 @@ class Device {
 		this.version = version;
 		this.isTyping = this.isBusy = false;
 		this.chat?.replaceChildren();
-		if (this.composer) this.composer.textContent = "";
+		this.idle();
+		if (this.status) this.status.textContent = IDLE;
 		this.draw();
 	}
 
-	message([from, text]: Line) {
-		const line = document.createElement("p");
-		line.className = from;
-		line.textContent = text;
-		this.chat!.append(line);
+	message(line: Line) {
+		append(this.chat!, line);
+		this.status!.textContent = line[2];
+	}
+
+	/** Drops what the agent was in the middle of. */
+	idle() {
+		if (this.composer) this.composer.textContent = "";
+		if (this.status?.textContent!.endsWith("…")) this.status.textContent = IDLE;
 	}
 
 	/** Takes in the server's version. True if this device had edits of its own to merge. */
@@ -447,7 +477,7 @@ class Demo {
 		this.isStory = this.isAuto = false;
 		this.pause(false);
 		this.hint.ariaLive = "polite";
-		this.agent.composer!.textContent = "";
+		this.agent.idle();
 		for (const device of this.devices) {
 			device.draw();
 			device.isTyping = false;
