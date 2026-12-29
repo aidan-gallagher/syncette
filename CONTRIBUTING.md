@@ -52,7 +52,7 @@ cargo build --package syncette --target x86_64-linux-android
 
 - **Server:** `npm run deploy`
 - **Website:** `npm run deploy:site`
-- **Command and Android app:** set the new version in `Cargo.toml` and `android/app/build.gradle.kts`, and raise `versionCode` there by one. Run `cargo check`, so that `Cargo.lock` follows. Push that to `main`, then push a tag such as `v1.2.3`. GitHub Actions tests, builds and publishes them.
+- **Command and Android app:** set the new version in `Cargo.toml` and `android/app/build.gradle.kts`, and raise `versionCode` there by one. Run `cargo check`, so that `Cargo.lock` follows. Push that to `main`, then push a tag such as `v1.2.3`. GitHub Actions tests, builds and publishes them. Each push to `main` is tested and built too, but not published: the files are under **Artifacts** on that run.
 
 ### The signing key
 

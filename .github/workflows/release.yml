@@ -1,10 +1,10 @@
-# Tests everything, and builds the Linux package and the Android app. Pushing a tag such as v1.2.3 also publishes them.
+# Tests everything, and builds the Linux package and the Android app, on each push to main. Pushing a tag such as v1.2.3 also publishes them.
 name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push to main replaces the build before it. A release always finishes.
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
   # True only when a tag was pushed. Only then is the app signed with the real key, and anything published.
