@@ -4,6 +4,7 @@ use std::env::{current_exe, var_os};
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread::sleep;
@@ -16,8 +17,9 @@ use crate::{DO_NOT_RESTART, shell};
 
 const NAME: &str = "syncette@";
 
-/// Keeps a folder in sync from now on, and after every login. Also puts a newer version of this program to use.
-pub fn start(folder: &Path) -> Result<()> {
+/// Keeps a folder in sync from now on. Also puts a newer version of this program to use.
+/// Returns false if it only runs while the user is logged in.
+pub fn start(folder: &Path) -> Result<bool> {
 	let program = current_exe().ok().and_then(|path| path.into_os_string().into_string().ok()).ok_or_else(|| failed("Cannot find this program"))?;
 	if program.contains(['"', '\\', '\n', '%', '$']) {
 		return Err(failed(format!("Move this program to a path without special characters first: {program}")));
@@ -35,11 +37,19 @@ pub fn start(folder: &Path) -> Result<()> {
 	systemctl(&["restart", &name], folder)?;
 	for _ in 0..60 {
 		if is_syncing(&Place::new(folder)) {
-			return Ok(());
+			return Ok(linger());
 		}
 		sleep(Duration::from_millis(50));
 	}
 	Err(failed("The background program stopped at once").next(format!("To see why, run \"journalctl --user --unit '{name}'\"")))
+}
+
+/// Lets the user's services start with the computer, and go on after a logout. A server that nobody logs in to needs this. Returns false if the system does not allow it.
+fn linger() -> bool {
+	let loginctl = |arguments: &[&str]| Command::new("loginctl").arg("--no-ask-password").args(arguments).output().ok().filter(|output| output.status.success());
+	// Somebody else may have allowed it, so ask first.
+	let user = fs::metadata("/proc/self").map(|process| process.uid().to_string()).unwrap_or_default();
+	loginctl(&["show-user", &user, "--property=Linger", "--value"]).is_some_and(|output| output.stdout.trim_ascii() == b"yes") || loginctl(&["enable-linger"]).is_some()
 }
 
 /// Does nothing if the folder does not sync in the background.

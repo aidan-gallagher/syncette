@@ -25,7 +25,14 @@ Syncette is an early version, and no cryptographer has reviewed its encryption. 
 
 ### Start the server
 
-You need [Node.js](https://nodejs.org) 22.18 or later, and a Cloudflare account with [R2 turned on](https://dash.cloudflare.com/?to=/:account/r2/overview).
+You need a Cloudflare account with [R2 turned on](https://dash.cloudflare.com/?to=/:account/r2/overview), and a GitHub or GitLab account for your copy of the code.
+
+1. Press [**Deploy to Cloudflare**](https://deploy.workers.cloudflare.com/?url=https://github.com/aidan-gallagher/syncette).
+2. Choose a password for your server, and save it in a password manager.
+3. Keep the other settings, and deploy.
+4. Open your server's address. You only need the password on that page.
+
+To deploy from the command line instead, you need [Node.js](https://nodejs.org) 22.18 or later. The last command prints your server's address, and the page there explains how to set the password:
 
 ```bash
 git clone https://github.com/aidan-gallagher/syncette
@@ -33,8 +40,6 @@ cd syncette
 npm install
 npm run deploy
 ```
-
-The last command prints your server's address. **Connect your first folder straight away,** because the server accepts the first device that asks. After that, it only accepts devices that you invite.
 
 ### Install
 
@@ -52,19 +57,30 @@ cargo install --path cli
 
 ### Connect your first folder
 
-```bash
-syncette connect ~/my-folder https://syncette.<your subdomain>.workers.dev
-```
+To connect anything, you need an **invite**: an address that works once.
 
-This sends the files that are in the folder. From then on, the folder stays in sync in the background, also after you log in again.
+1. Open your server's address in a browser, sign in, and press **New vault**. A **vault** is one folder that stays the same on several devices.
+2. Copy the command that it shows, and run it with your own folder:
 
-**Save the recovery code that it shows,** in a password manager or on paper, and not in the synced folder. If you lose every device, only this code brings your files back. Anyone who has it can read them. [More about the code](docs/encryption.md#the-recovery-code)
+   ```bash
+   syncette connect ~/my-folder <invite>
+   ```
+
+This sends the files that are in the folder. From then on, the folder stays in sync in the background, also after a restart.
+
+Only your devices have the key to your files. If you lose all of them, nobody can read the server's copy.
 
 ### Add another computer
 
-1. Run `syncette add-device` on a computer that is connected. It shows a link, which works once, within ten minutes.
+1. Run `syncette add-device` on a computer that is connected. It shows a command with an invite, which works once, within ten minutes.
 2. Install the `syncette` command on the other computer.
-3. Run `syncette connect ~/my-folder '<link>'` there.
+3. Run the command there, with your own folder.
+
+This works over SSH too, so you can also sync two servers without a screen.
+
+### Let somebody else use your server
+
+Press **New vault** on your server's page, and send them the address below the QR code privately. They get a vault of their own. You see its name, its devices and its size, but you cannot read its files. They cannot see your vaults.
 
 ### Android
 
@@ -74,7 +90,8 @@ The app keeps a folder on your phone in sync. It needs a 64-bit phone with Andro
 2. Open the file, and press **Install**. Android may first ask you to allow this. Or [build the app yourself](android/README.md#build-and-install).
 3. Open **Syncette**, press **Allow**, and allow all files access.
 4. Press **Choose**, and pick your folder. It has to be in the phone's shared storage, such as `Documents`, because Syncette cannot see Obsidian's private storage.
-5. Run `syncette add-device` on your computer, and scan the QR code with the phone's camera. Press **Open the Syncette app** on the page, then **Connect**. You can also paste the link into the app.
+5. Run `syncette add-device` on your computer. In the app, press **Scan an invite**, scan the code, then press **Connect**. You can also paste the invite.
+
 The app now syncs whenever the phone is unlocked. Android shows a notification for this, which you can hide.
 
 **To use less battery,** choose **Only while I use Obsidian** in the app. This takes a few more steps:
@@ -88,14 +105,13 @@ To sync at any other time, press **Sync now** in the app, or the **Sync files** 
 
 | Command | What it does |
 |---|---|
-| `syncette connect <folder> <address or link>` | Keeps a folder in sync, from now on. To use a recovery code, leave out the address, and paste the code when it asks |
+| `syncette connect <folder> <invite>` | Keeps a folder in sync, from now on |
 | `syncette disconnect <folder>` | Stops syncing a folder on this computer. Your files stay in it |
-| `syncette add-device` | Shows a code for a phone, or a link for a computer |
+| `syncette add-device` | Shows an invite for a phone or another computer |
 | `syncette remove-device <name>` | Cuts off a lost or old device |
-| `syncette recovery-code` | Shows the code that brings your files back if you lose every device |
 | `syncette status` | Shows whether your folders are in sync, and which devices they are on |
 
-If you have several folders, add the folder at the end of `add-device`, `remove-device` and `recovery-code`, or run them in that folder.
+If you have several folders, add the folder at the end of `add-device` and `remove-device`, or run them in that folder.
 
 **In a script, or from an AI agent:** add `--json` to any command. [What it prints](docs/laptop-client.md#for-scripts-and-agents)
 

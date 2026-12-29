@@ -26,7 +26,7 @@ Somebody who takes a stolen, unlocked device can read your files. A copy of the 
 - When each file changes, and which device changed it.
 - Whether two files, or two versions, have the same content.
 - The length of each path, only in steps of 32 bytes. A **path** is a file's folders and name, such as `Recipes/Bread.md`.
-- Device names, which are not encrypted.
+- The names of vaults and devices, which are not encrypted. A vault has the name of the first device's folder.
 - Each device's IP address.
 
 ## What somebody who controls the server can do
@@ -41,15 +41,15 @@ They can:
 - hold back edits, from all devices or only from some
 - bring back a file that you deleted, because devices forget those
 - give a **new** device old versions, or leave files out, because a new device does not know what there was before
-- send a page that steals the key, if you [open a link in a browser](#the-phones-qr-code)
+- send a page that steals the key, if you [open an invite in a browser](#invites-in-a-browser)
 
 A proof only shows that somebody had the vault's key. So somebody who controls the server **and** has the key, from a lost device for example, can do everything. That includes running code on your devices, if a synced folder holds programs, such as Obsidian's plugins.
 
 ## How a new device gets the key
 
-The first device of a vault makes its key: 32 random bytes. A **vault** is one set of synced files. Every other device gets the key from a pairing link or a recovery code.
+The first device of a vault makes its key: 32 random bytes. A **vault** is one set of synced files. Every other device gets the key from an invite that a connected device made.
 
-_`add-device` sends the server a locked copy of the key, and sends the secret that unlocks it to the new device in the link._
+_`add-device` sends the server a locked copy of the key, and sends the secret that unlocks it to the new device in the invite._
 
 ```mermaid
 sequenceDiagram
@@ -59,53 +59,34 @@ sequenceDiagram
     Note over A: Makes a one-time secret
     A->>S: The key, locked with the secret
     S-->>A: A code that works once
-    A->>B: Link with the code and the secret
+    A->>B: Invite with the code and the secret
     B->>S: The code
     S-->>B: A token, and the locked key
     Note over S: Deletes the locked key
     Note over B: Unlocks the key with the secret
 ```
 
-The secret is in the link after the `#`. Browsers and Syncette never send that part to the server.
+The secret is in the invite after the `#`. Browsers and Syncette never send that part to the server.
 
-The server deletes the locked key when the link is used, or after ten minutes. Cloudflare can restore a Durable Object's database, where the server keeps the locked key, to any point in the last 30 days. So somebody who controls your account **and** has the old link could still get the key.
+The server deletes the locked key when the invite is used, or after ten minutes. Cloudflare can restore a Durable Object's database, where the server keeps the locked key, to any point in the last 30 days. So somebody who controls your account **and** has the old invite could still get the key.
 
-Anyone who has an unused link can join, and read your files. Send it only privately.
+Anyone who has an unused invite can join, and read your files. Send it only privately.
 
-### The phone's QR code
+An invite for a **new** vault is different: it comes from the server's page, and holds no key. Whoever uses it makes the new vault's key.
 
-The QR code opens a page from your server, which hands the link to the app. The page reads the secret in your browser. A server that was taken over could send a page that steals it.
+### Invites in a browser
 
-To avoid that page, paste the link into the app, or into the terminal. Sending the link to your phone is then up to you, so send it privately.
+The app and `syncette` read an invite themselves, so its secret never goes through a web page. An invite is also a web address. If you open one in a browser, your server's page explains what to do with it, and can open the app. A server that was taken over could send a page that steals the secret, so scan or paste the invite instead.
 
-## The recovery code
+### If you lose every device
 
-The recovery code brings your files back if you lose every device. `syncette` shows it when you connect the first folder, and again whenever you run:
-
-```bash
-syncette recovery-code
-```
-
-To use it, run this, and paste the code when `syncette` asks:
-
-```bash
-syncette connect ~/my-folder
-```
-
-You can also add the code to the end of the command, like a link. But then it ends up in your shell's history, and other users of the computer can see it while the command runs.
-
-- **Save it straight away,** in a password manager or on paper, and not in the synced folder.
-- **It holds the key itself.** Anyone who has it can read your files.
-- **It works at any time, however often.** `remove-device` does not cancel it.
-- **Without it, and without any device, nobody can read the server's copy.** That includes you.
-- **It needs your server.** It stops working if you delete the server, or change its [key](server.md#who-can-start-a-vault).
-- **Do not open it in a browser.** It looks like a web address, but it is only for `syncette`.
+Without a connected device, nobody can read the server's copy. That includes you.
 
 ## A lost or old device
 
 `remove-device` stops a device from fetching anything new, but the device keeps the key and the files that it has.
 
-The device could also have saved the recovery code while it was still connected, because every connected device can ask for it. With that code, it can join again. **There is no way yet to change a vault's key,** other than starting a new vault. If somebody else may have a device, a link or the code, start afresh: delete the server's data (the stored vaults and the bucket's files), and connect your devices again as if they were new. Your files stay in your folders.
+**You cannot change a vault's key yet,** other than by starting a new vault. If somebody else may have a device or an unused invite, start a new vault: run `syncette disconnect <folder>` on each device, then connect them again with invites for the new vault. Your files stay in your folders.
 
 ## The format
 
@@ -170,7 +151,7 @@ Each version of a file has a proof, which the server stores and hands on. It is 
 
 A `set` request has the version that the change starts from, and the proof is for the version after that, because the server saves it under that number.
 
-### Links
+### Invites
 
 To lock the vault's key for a new device:
 
@@ -178,16 +159,14 @@ To lock the vault's key for a new device:
 2. Encrypt the vault's key with AES-256-GCM. The key is `HMAC(secret, "syncette/1/invite")`, the nonce is 12 zero bytes, and the additional data is the vault's ID.
 3. Send the result to the server as base64url, in the `invite` request. It answers with a code.
 
-Each link has its values after the `#`, encoded like a form (`application/x-www-form-urlencoded`):
+An invite is the address `<server>/invite`, with this after the `#`:
 
-| Link | Address | Values |
-|---|---|---|
-| Pairing link | `<server>/pair` | `vault`, `code`, `secret` in base64url |
-| Recovery code | `<server>/recover` | `vault`, `code`, `key`: the vault's key and a check, together in base64url |
+| Invite for | Text |
+|---|---|
+| A new vault | `start=<code>`, with a code from the server's page |
+| One more device | `join=<vault>.<code>.<secret>`, with the secret in base64url |
 
-The check is the first 4 bytes of `HMAC(vault key, "syncette/1/check")`. **Refuse a key whose check is wrong, before you send anything.** The server cannot tell that a key is wrong, and one file that was sent with a wrong key stops every other device from reading the vault.
-
-The `code` of a recovery code comes from the `recovery` request.
+A code has dots of its own. The vault's ID and the secret have none.
 
 ### Requests
 
@@ -195,8 +174,8 @@ A new client sends these requests. `src/protocol.ts` and [the server's page](ser
 
 | Request | Sends | Gets |
 |---|---|---|
-| `POST /v4/vaults` | `{code, device}`: the server's key if it has one, and the device's name | `{vault, token}` for a new vault |
-| `POST /v4/vaults/<vault>/join` | `{code, device}` | `{vault, token}`, and `locked` for a pairing link |
+| `POST /v4/vaults` | `{code, name, device}`: the invite's code, and the names of the vault and the device | `{vault, name, token}` for a new vault |
+| `POST /v4/vaults/<vault>/join` | `{code, device}` | `{vault, name, token, locked}`. `name` can be `null` |
 | `POST /v4/vaults/<vault>/call` | `{type, request}` | `{result}` or `{error}` |
 | `PUT /v4/vaults/<vault>/files/<hash>` | The encrypted content, and its SHA-256 in hexadecimal in the header `Checksum` | `{result}` or `{error}` |
 | `GET /v4/vaults/<vault>/files/<hash>` | Nothing | The encrypted content |

@@ -55,9 +55,9 @@ To merge, a device compares three texts: its own, the server's, and the version 
 | The list of files: ID, encrypted path, version, the hash of the content, and a [proof](encryption.md#proofs) that a device made it | The vault's Durable Object |
 | The encrypted content of every file, stored under its hash | The R2 bucket |
 | Old versions from the last 30 days | The list in the Durable Object, the content in the bucket |
-| Devices with their names, and used pairing links | The Durable Object |
-| The key that signs access codes, unless you set one, and which device came first | A Durable Object for the whole server |
-| The vault's key, locked, for each unused pairing link, for at most ten minutes | The Durable Object |
+| The vault's name, devices with their names, and used invites | The vault's Durable Object |
+| The key that signs access codes, the list of vaults, and used invites for new vaults | A Durable Object for the whole server |
+| The vault's key, locked, for each unused invite, for at most ten minutes | The vault's Durable Object |
 
 A **hash** stands for a file's content. Devices make it with the vault's key, so it says nothing about the content to the server. Because one content always has the same hash in a vault, moving a file, or having it twice, uploads nothing.
 
@@ -76,7 +76,6 @@ A device sends the SHA-256 of the encrypted content with each upload, and the bu
 | `versions` | Returns the versions of a file that the server still has |
 | Upload, download | Sends or fetches encrypted content by its hash |
 | `invite` | Takes the locked key for one more device, and makes a code that lets that device join |
-| `recovery` | Returns the code that goes in the vault's [recovery code](encryption.md#the-recovery-code). It is always the same |
 | `devices`, `removeDevice` | Lists the vault's devices, or removes one |
 
 Devices send these over HTTP. Each device also keeps a WebSocket open, on which the server says when another device changed a file. That message has the new version and hash, and the device then downloads the content.
@@ -93,9 +92,41 @@ Devices send these over HTTP. Each device also keeps a WebSocket open, on which 
 | Devices pick new names | If a path is taken, the server refuses the change. The device then gives its own file a "conflict" name. |
 | Deleted files stay for 30 days | A device that was offline may still need them. |
 
-## Who can start a vault
+## Who can do what
 
-- **Without a key,** the first device that asks starts the server's vault. After that, the server only accepts devices with an invitation.
-- **With a key,** anyone who knows the key can start a vault. To set one, run `npm run key`, which explains the rest.
+_Everything starts with an invite. Only the server's owner can make one for a new vault, and only a connected device can make one for its own vault._
 
-The server's key lets devices in, and does not decrypt anything. Changing it locks out every connected device, and cancels every recovery code.
+```mermaid
+flowchart LR
+    O[Owner, with the password] -->|New vault| A["Invite for a new vault (one day)"]
+    A --> D[First device]
+    D -->|add-device| B["Invite for this vault (ten minutes)"]
+    B --> E[Next device]
+    E -->|add-device| B
+    classDef focus stroke:#f66,stroke-width:3px
+    class A,B focus
+```
+
+| Who | Can | Cannot |
+|---|---|---|
+| The server's owner | See each vault's name, devices and size, and make invites for new vaults | Read files, or add a device to somebody else's vault |
+| A connected device | Read the vault, invite devices to it, and remove devices | See other vaults |
+
+The server cannot invite devices to a vault itself, because it does not have [the vault's key](encryption.md#how-a-new-device-gets-the-key).
+
+### The password
+
+The password is a Cloudflare secret called `ADMIN_PASSWORD`. Cloudflare stores it encrypted, and does not show it again.
+
+- **Without a password,** the server starts no vaults. Its page explains how to set one. Connected devices keep syncing.
+- **If you forget it,** set a new one in the server's settings at Cloudflare. That signs out every browser, and devices stay connected.
+- **Guessing is slow:** each address gets 10 tries a minute in each Cloudflare location.
+- **Signing in** lasts an hour.
+
+Everything else in the server's code can be public.
+
+### Servers from before there was a password
+
+Devices and vaults keep working after an update. To start another vault, set `ADMIN_PASSWORD`. An older vault shows up on the page once one of its devices syncs, as "Unnamed vault".
+
+Some of these servers have a secret called `SERVER_KEY`. It no longer starts vaults, but it still signs the devices' access codes. **Leave it as it is:** changing or removing it disconnects every device.

@@ -17,7 +17,7 @@ The app works on a Pixel 9 and in the emulator. [What is tested](#what-is-tested
 | You can choose to sync only while Obsidian is open. | This uses less battery, but needs the accessibility permission, which takes a few steps to turn on. |
 | The app never stays connected while the phone is locked. | It would have to keep the phone awake, for files that nobody is looking at. |
 | The screens are in Kotlin, and the syncing is in Rust. | Android offers its features to Kotlin. One engine means the laptop and phone merge edits in the same way. |
-| Kotlin calls Rust through a small hand-written layer, not [UniFFI](https://github.com/mozilla/uniffi-rs). | Kotlin needs only seven functions, so generating the code is not worth it. |
+| Kotlin calls Rust through a small hand-written layer, not [UniFFI](https://github.com/mozilla/uniffi-rs). | Kotlin needs only eight functions, so generating the code is not worth it. |
 | The app is not on Google Play. | Play is strict about the permissions that the app needs. |
 | The app needs Android 11 or later. | That version introduced the "all files access" permission. |
 
@@ -37,9 +37,11 @@ flowchart LR
     class R focus
 ```
 
-The layer between Kotlin and Rust is in `android/native`. It can pair, leave, sync once, stay connected, sync now and stop, and the engine reports back what it does.
+The layer between Kotlin and Rust is in `android/native`. It can connect a folder, make an invite, leave, sync once, stay connected, sync now and stop, and the engine reports back what it does.
 
-The app uses [the server](server.md) in the same way as the laptop. On Android, the server's pairing page shows a button with a `syncette://` link, which opens the app. A server that was taken over could send a page that steals the key, so you can [paste the link into the app](encryption.md#the-phones-qr-code) instead.
+The app uses [the server](server.md) in the same way as the laptop. It reads an invite's QR code with the camera itself, so [the invite never goes through a web page](encryption.md#invites-in-a-browser). **Add a device** in the app shows an invite for another phone or computer.
+
+If you open an invite in the phone's browser, the server's page shows a button with a `syncette://` address, which opens the app.
 
 ## When it syncs
 
@@ -110,6 +112,7 @@ The engine checks the server's certificate in Android's way, so certificates tha
 |---|---|---|
 | All files access | Reads and writes the folder | The app cannot sync |
 | Accessibility | Tells the app which app is in front | The app can only sync whenever the phone is unlocked |
+| Camera | Scans an invite. Android asks for it when you press **Scan an invite** | You paste the invite instead |
 | Notifications | Shows that the app keeps running, if it syncs whenever the phone is unlocked | Syncing works, without the notification |
 
 With the accessibility permission, the app asks Android only for the name of the app in front. It does not ask to read what is on the screen.

@@ -8,10 +8,8 @@ pub enum Error {
 	Offline(String),
 	/// This device was removed from the vault. Trying again does not help.
 	Removed,
-	/// The server only starts a vault for those who know its key.
-	NeedsKey,
-	/// The server has a first device already, so this one needs a link from a connected device.
-	NeedsLink,
+	/// What was given is not a complete invite.
+	NotAnInvite,
 	/// The folder does not belong to a vault yet.
 	NotConnected(PathBuf),
 	/// The folder belongs to a vault, so it cannot join one.
@@ -35,9 +33,8 @@ impl fmt::Display for Error {
 		match self {
 			// The system's number for the error means nothing to most people.
 			Self::Offline(why) => write!(f, "Cannot reach the server: {}", why.split(" (os error").next().unwrap_or(why)),
-			Self::Removed => write!(f, "This device was removed from the vault. To connect it again, make a new pairing link on another device"),
-			Self::NeedsKey => write!(f, "This server needs its key"),
-			Self::NeedsLink => write!(f, "This server already has your files, so this device needs a link from one that is connected"),
+			Self::Removed => write!(f, "This device was removed from the vault. To connect it again, get a new invite from another device"),
+			Self::NotAnInvite => write!(f, "This is not a complete invite"),
 			Self::NotConnected(folder) => write!(f, "{} is not connected yet", folder.display()),
 			Self::AlreadyConnected(folder) => write!(f, "{} is connected already", folder.display()),
 			Self::Busy(folder) => write!(f, "Another syncette already syncs {}", folder.display()),

@@ -85,5 +85,7 @@ dependencies {
 	implementation("androidx.activity:activity-compose:1.13.1")
 	// Has to be the version of rustls-platform-verifier-android in Cargo.lock.
 	implementation("org.rustls:rustls-platform-verifier:0.2.0")
+	// Scans and draws QR codes, on phones without Google's services too.
+	implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 	testImplementation("junit:junit:4.13.2")
 }

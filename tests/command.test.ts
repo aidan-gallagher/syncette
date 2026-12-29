@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { cleanUp, Folder, json, syncette } from "./syncette.ts";
-import { SERVER_KEY, startServer } from "./server.ts";
-import { ask, link, newVault, until } from "./vault.ts";
+import { cleanUp, connectFolder, Folder, json, syncette } from "./syncette.ts";
+import { startServer } from "./server.ts";
+import { ask, link, newVault, startInvite, until } from "./vault.ts";
 
 afterAll(cleanUp);
 
@@ -14,6 +14,7 @@ afterAll(cleanUp);
 class Computer {
 	readonly config = mkdtempSync(join(tmpdir(), "syncette-config-"));
 	run = (...args: string[]) => json(args, { config: this.config });
+	connect = (folder: string, invite = "", ...args: string[]) => json(["connect", folder, ...(invite ? [invite] : []), ...args], { config: this.config });
 	status = async () => (await this.run("status")).folders as Record<string, any>[];
 
 	switchOff(): void {
@@ -31,8 +32,7 @@ describe("from the first computer to the last", () => {
 	let one: Computer;
 	let two: Computer;
 	beforeEach(async () => {
-		// The usual kind of server, which lets the first device in by its address alone.
-		server = await startServer("");
+		server = await startServer();
 		[one, two] = [new Computer(), new Computer()];
 	});
 	afterEach(async () => {
@@ -44,17 +44,16 @@ describe("from the first computer to the last", () => {
 	it("connects, adds a computer, removes it, and disconnects", { timeout: 60_000 }, async () => {
 		const [a, b] = [new Folder(), new Folder()];
 		a.write("a.md", "a");
-		expect(await one.run("connect", a.path, server.origin, "--name", "One")).toMatchObject({ code: 0, state: "synced", alreadyConnected: false, background: true, problems: [] });
+		expect(await one.connect(a.path, await startInvite(server.origin), "--name", "One")).toMatchObject({ code: 0, state: "synced", alreadyConnected: false, newVault: true, background: true, whenLoggedOut: true, problems: [] });
 		expect(statSync(a.full(".syncette/state.db")).mode & 0o777).toBe(0o600);
 
-		// What worked on the first computer does not on the second, so it has to say what does.
-		expect(await two.run("connect", b.path, server.origin)).toMatchObject({ code: 1, error: "needs_link", next: expect.stringContaining("syncette add-device") });
-		const { link, command } = await one.run("add-device");
-		expect(command).toBe(`syncette connect ~/my-folder '${link}'`);
-		// In the other order, as people also type it.
-		expect(await two.run("connect", link, b.path, "--name", "Two")).toMatchObject({ code: 0, alreadyConnected: false });
+		const { invite, command } = await one.run("add-device");
+		expect(command).toBe(`syncette connect ~/my-folder ${invite}`);
+		// Nothing in it that a shell would take apart.
+		expect(invite).toMatch(/^[\w:/.#=-]+$/);
+		expect(await two.connect(b.path, invite, "--name", "Two")).toMatchObject({ code: 0, alreadyConnected: false, newVault: false });
 		expect(b.files()).toEqual({ "a.md": "a" });
-		expect(await two.run("connect", new Folder().path, link)).toMatchObject({ code: 1, error: "refused", message: expect.stringMatching(/already used/) });
+		expect(await two.connect(new Folder().path, invite)).toMatchObject({ code: 1, error: "refused", message: expect.stringMatching(/already used/) });
 
 		// Both now sync by themselves.
 		b.write("b.md", "b");
@@ -66,17 +65,16 @@ describe("from the first computer to the last", () => {
 		expect(status!.devices.map(({ name, thisDevice, online }: Record<string, unknown>) => [name, thisDevice, online])).toEqual([["One", true, true], ["Two", false, true]]);
 
 		// Connecting again is harmless.
-		expect(await one.run("connect", a.path)).toMatchObject({ code: 0, alreadyConnected: true, background: true });
-		expect(await one.run("connect", a.path, server.origin)).toMatchObject({ code: 0, alreadyConnected: true });
+		expect(await one.connect(a.path)).toMatchObject({ code: 0, alreadyConnected: true, newVault: false, background: true });
 
 		expect(await one.run("remove-device", "one")).toMatchObject({ code: 1, error: "this_device" });
 		expect(await one.run("remove-device", "Three")).toMatchObject({ code: 1, error: "no_such_device", next: "Your devices: One, Two" });
 		expect(await one.run("remove-device", "two")).toMatchObject({ code: 0, removed: { name: "Two" } });
 		await until(async () => (await two.status())[0]!.state === "removed");
-		expect(await two.run("connect", b.path)).toMatchObject({ code: 3, error: "removed" });
+		expect(await two.connect(b.path)).toMatchObject({ code: 3, error: "removed" });
 
 		// It can come back, and still knows its files.
-		expect(await two.run("connect", b.path, (await one.run("add-device")).link)).toMatchObject({ code: 0, alreadyConnected: false });
+		expect(await two.connect(b.path, (await one.run("add-device")).invite)).toMatchObject({ code: 0, alreadyConnected: false });
 		expect(await two.run("disconnect", b.path)).toMatchObject({ code: 0, state: "not_connected" });
 		expect(await two.status()).toEqual([]);
 		expect(b.files()).toEqual({ "a.md": "a", "b.md": "b" });
@@ -90,16 +88,22 @@ describe("from the first computer to the last", () => {
 	it("disconnects while the server is away", { timeout: 60_000 }, async () => {
 		const folder = new Folder();
 		folder.write("a.md", "a");
-		await one.run("connect", folder.path, server.origin);
+		await one.connect(folder.path, await startInvite(server.origin));
 		await server.close();
 		expect(await one.run("disconnect", folder.path)).toMatchObject({ code: 0 });
 		expect(await one.status()).toEqual([]);
 		expect(folder.files()).toEqual({ "a.md": "a" });
 	});
 
+	it("says how to keep syncing after a logout, if the computer does not allow it", { timeout: 60_000 }, async () => {
+		const folder = new Folder();
+		writeFileSync(join(one.config, "no-linger"), "");
+		expect(await one.connect(folder.path, await startInvite(server.origin))).toMatchObject({ code: 0, background: true, whenLoggedOut: false });
+	});
+
 	it("says what is wrong while the server is away, or the folder is gone", { timeout: 60_000 }, async () => {
 		const folder = new Folder();
-		await one.run("connect", folder.path, server.origin);
+		await one.connect(folder.path, await startInvite(server.origin));
 		await server.close();
 		await until(async () => (await one.status())[0]!.state === "offline");
 		expect(await one.status()).toMatchObject([{ state: "offline", devices: null }]);
@@ -111,31 +115,40 @@ describe("from the first computer to the last", () => {
 });
 
 describe.concurrent("the command", () => {
-	it("starts a vault on a server with a key", async () => {
+	it("names a new vault after its folder", async () => {
 		const folder = new Folder();
-		const { server } = await newVault();
-		process.env.SYNCETTE_KEY = SERVER_KEY;
-		const answer = json(["connect", folder.path, server, "--no-background"]);
-		delete process.env.SYNCETTE_KEY;
-		expect(await answer).toMatchObject({ code: 0, state: "synced", background: false });
+		const name = basename(folder.path);
+		expect(await connectFolder(folder, await startInvite())).toContain(`Started a new vault, "${name}"`);
+		expect(await connectFolder(new Folder(), (await json(["add-device", folder.path])).invite)).toContain(`Connected to "${name}"`);
+		// Vaults from before they had names have none.
+		const other = new Folder();
+		expect(await connectFolder(other, await link(await newVault()))).toContain(`Connected ${other.path}`);
 	});
 
 	it("explains what is wrong", async () => {
 		const folder = new Folder();
 		expect(await json(["sync", folder.path])).toMatchObject({ code: 1, error: "not_connected", next: expect.stringContaining(`syncette connect ${folder.path}`) });
-		expect(await json(["connect", folder.path])).toMatchObject({ code: 1, error: "not_connected" });
-		expect(await json(["connect", folder.path, "https://example.com/pair"])).toMatchObject({ error: "failed", message: expect.stringMatching(/not a complete pairing link/) });
-		expect(await json(["connect", folder.path, "http://example.com"])).toMatchObject({ error: "failed", message: expect.stringMatching(/https/) });
-		expect(await json(["connect", folder.path, (await newVault()).server])).toMatchObject({ error: "needs_key", next: expect.stringContaining("SYNCETTE_KEY") });
+		expect(await json(["connect", folder.path])).toMatchObject({ code: 1, error: "not_connected", next: expect.stringContaining("syncette add-device") });
+		const good = await startInvite();
+		for (const wrong of ["nonsense", new URL(good).origin, `${new URL(good).origin}/invite`, "http://example.com/invite#start=a"]) {
+			expect(await json(["connect", folder.path, wrong]), wrong).toMatchObject({ code: 1, error: "not_an_invite", next: expect.stringContaining("press New vault") });
+		}
+		expect(await json(["connect", good])).toMatchObject({ code: 2, error: "usage", message: "The folder is missing" });
+		expect(folder.files()).toEqual({});
+		// In the other order, as people also type it.
+		expect(await json(["connect", good, folder.path, "--no-background"])).toMatchObject({ code: 0, newVault: true });
 		const vault = await newVault();
 		const connected = await Folder.paired(vault);
-		expect(await json(["connect", connected.path, await link(await newVault())])).toMatchObject({ error: "already_connected" });
+		// It has a vault already, so another invite is not used up.
+		const other = await startInvite();
+		expect(await json(["connect", connected.path, other, "--no-background"])).toMatchObject({ code: 0, alreadyConnected: true });
+		expect(connected.access().vault).toBe(vault.vault);
 		connected.write("inner/a.md", "");
-		expect(await json(["connect", connected.full("inner"), await link(await newVault())])).toMatchObject({ message: expect.stringMatching(/is inside/) });
+		expect(await json(["connect", connected.full("inner"), other])).toMatchObject({ message: expect.stringMatching(/is inside/) });
 	});
 
 	it("points from other words to the right command", async () => {
-		expect(await json(["pair"])).toMatchObject({ code: 2, error: "unknown_command", next: 'Did you mean "syncette connect <folder> <address or link>"?' });
+		expect(await json(["pair"])).toMatchObject({ code: 2, error: "unknown_command", next: 'Did you mean "syncette connect <folder> <invite>"?' });
 		expect(await json(["invite"])).toMatchObject({ next: 'Did you mean "syncette add-device"?' });
 		expect(await json(["dance"])).toMatchObject({ code: 2, next: expect.stringContaining("syncette --help") });
 		expect(await json(["connect"])).toMatchObject({ code: 2, error: "usage" });
@@ -151,7 +164,7 @@ describe.concurrent("the command", () => {
 		const folder = await Folder.paired(vault, { "deep/a.md": "a" }, "Laptop");
 		const at = { cwd: folder.full("deep") };
 		expect(await json(["status"], at)).toMatchObject({ code: 0, folders: [{ path: folder.path, state: "stopped" }] });
-		expect((await json(["add-device"], at)).link).toContain(vault.vault);
+		expect((await json(["add-device"], at)).invite).toContain(vault.vault);
 		expect(await json(["add-device"])).toMatchObject({ code: 1, error: "not_connected" });
 		expect(await json(["status"])).toMatchObject({ code: 0, folders: [] });
 	});

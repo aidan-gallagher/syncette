@@ -3,12 +3,15 @@ package app.syncette
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -50,15 +53,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import android.Manifest.permission.POST_NOTIFICATIONS
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Build
 import android.os.Environment
+import android.os.PersistableBundle
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -99,7 +114,7 @@ private fun Small(text: String) = Text(text, style = MaterialTheme.typography.bo
 private fun shortPath(path: String) = path.removePrefix(Environment.getExternalStorageDirectory().path + "/")
 
 @Composable
-fun SetUp(status: Status, access: Access, link: String, setLink: (String) -> Unit, allowFiles: () -> Unit, connect: (folder: String) -> Unit) = Screen {
+fun SetUp(status: Status, access: Access, invite: String, setInvite: (String) -> Unit, allowFiles: () -> Unit, connect: (folder: String) -> Unit) = Screen {
 	var folder by rememberSaveable { mutableStateOf<String?>(null) }
 	var isChoosing by remember { mutableStateOf(false) }
 	Text("Keep your files in sync with your other devices.")
@@ -115,13 +130,13 @@ fun SetUp(status: Status, access: Access, link: String, setLink: (String) -> Uni
 		OutlinedButton({ isChoosing = true }, enabled = access.files && !status.isBusy) { Text(if (folder == null) "Choose" else "Change") }
 	}
 	Section("3. Connect it") {
-		Small("On your computer, run  syncette add-device  and scan the code that it shows with this phone's camera. Then press the button on the page that opens.")
-		val server = serverOf(link)
+		Small("You need an invite. A connected computer shows one if you run \"syncette add-device\", and a connected phone if you press Add a device. For a new vault, open your server's address in a browser.")
+		val server = serverOf(invite)
 		val missing = when {
 			!access.files -> "First let Syncette use your files, in step 1."
 			folder == null -> "First choose your folder, in step 2."
-			link.isBlank() -> "Scan the code or paste the link first."
-			server == null -> "This is not a complete link. Copy the whole link again."
+			invite.isBlank() -> "Scan or paste an invite first."
+			server == null -> "This is not a complete invite. Scan it, or copy all of it again."
 			else -> null
 		}
 		val keyboard = LocalSoftwareKeyboardController.current
@@ -129,19 +144,24 @@ fun SetUp(status: Status, access: Access, link: String, setLink: (String) -> Uni
 			keyboard?.hide()
 			if (missing == null) connect(folder!!)
 		}
+		// The app reads the code itself, so what is in it never goes through a web page.
+		val scanner = rememberLauncherForActivityResult(ScanContract()) { scanned -> scanned.contents?.let(setInvite) }
+		OutlinedButton({ scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Point at the code of the invite").setBeepEnabled(false).setOrientationLocked(false)) }, enabled = !status.isBusy) {
+			Text("Scan an invite")
+		}
 		OutlinedTextField(
-			link,
-			setLink,
+			invite,
+			setInvite,
 			Modifier.fillMaxWidth(),
 			enabled = !status.isBusy,
-			label = { Text("Or paste the link here") },
+			label = { Text("Or paste it here") },
 			// The keyboard covers the button below.
 			keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
 			keyboardActions = KeyboardActions { start() },
 			singleLine = true,
 		)
 		folder?.let { Small("Files that are already in ${shortPath(it)} are kept, and go to your other devices too.") }
-		// Any web page can open a link in this app, so it has to show where the files would go.
+		// Any web page can open an invite in this app, so it has to show where the files would go.
 		server?.let { Small("They will sync through the server $it.") }
 		Button(start, enabled = missing == null && !status.isBusy) { Text("Connect") }
 		missing?.let { Small(it) }
@@ -192,6 +212,7 @@ fun Home(
 	syncNow: () -> Unit,
 	openAccessibility: () -> Unit,
 	openAppInfo: () -> Unit,
+	invite: () -> Result<String>,
 	leave: () -> Unit,
 ) = Screen {
 	var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -213,6 +234,7 @@ fun Home(
 	var apps by remember { mutableStateOf(settings.apps) }
 	var isChoosing by remember { mutableStateOf(false) }
 	var isLeaving by remember { mutableStateOf(false) }
+	var isInviting by remember { mutableStateOf(false) }
 	val names = remember { allApps() }
 	val chosen = names.filter { it.id in apps }.joinToString(" or ") { it.name }.ifEmpty { "certain apps" }
 
@@ -256,16 +278,18 @@ fun Home(
 		if (status.recent.isEmpty()) Small("Nothing yet.")
 		status.recent.take(30).forEach { Small("${it.text}  ·  ${ago(it.time, now)}") }
 	}
+	OutlinedButton({ isInviting = true }) { Text("Add a device") }
 	TextButton({ isLeaving = true }, enabled = !status.isBusy) { Text("Disconnect this phone") }
 
 	if (isChoosing) AppsDialog(names, apps, { isChoosing = false }) {
 		settings.apps = it
 		apps = it
 	}
+	if (isInviting) InviteDialog(invite) { isInviting = false }
 	if (isLeaving) AlertDialog(
 		onDismissRequest = { isLeaving = false },
 		title = { Text("Disconnect this phone?") },
-		text = { Text("Your files stay on this phone, but stop syncing. To connect it again, you need a new link from your computer.") },
+		text = { Text("Your files stay on this phone, but stop syncing. To connect it again, you need an invite from another device.") },
 		confirmButton = {
 			TextButton({
 				isLeaving = false
@@ -274,6 +298,52 @@ fun Home(
 		},
 		dismissButton = { TextButton({ isLeaving = false }) { Text("Cancel") } },
 	)
+}
+
+/** Shows an invite for one more device. A new one each time, because it works once. */
+@Composable
+private fun InviteDialog(make: () -> Result<String>, close: () -> Unit) {
+	var made by remember { mutableStateOf<Result<String>?>(null) }
+	LaunchedEffect(Unit) { made = withContext(Dispatchers.IO) { make() } }
+	val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
+	val invite = made?.getOrNull()
+	AlertDialog(
+		onDismissRequest = close,
+		title = { Text("Add a device") },
+		text = {
+			Column(Modifier.verticalScroll(rememberScrollState()), spacedBy(12.dp)) {
+				if (made == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+				made?.exceptionOrNull()?.let { Text(it.message.orEmpty(), color = MaterialTheme.colorScheme.error) }
+				invite?.let {
+					QrCode(it)
+					Small("On a phone, scan this in the Syncette app. On a computer, run \"syncette connect <folder> <invite>\".")
+					Small("It works once, within ten minutes. Anyone who has it can read your files, so send it only privately.")
+				}
+			}
+		},
+		confirmButton = {
+			TextButton(
+				{
+					// Android then does not show it in the preview of what was copied.
+					val secret = ClipData.newPlainText("Syncette invite", invite).apply { description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) } }
+					clipboard.setPrimaryClip(secret)
+				},
+				enabled = invite != null,
+			) { Text("Copy invite") }
+		},
+		dismissButton = { TextButton(close) { Text("Close") } },
+	)
+}
+
+@Composable
+private fun QrCode(text: String) {
+	val code = remember(text) { QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0) }
+	// Always black on white, because many scanners cannot read the opposite.
+	Canvas(Modifier.fillMaxWidth().aspectRatio(1f).background(Color.White).semantics { contentDescription = "QR code of the invite" }) {
+		val side = size.width / code.width
+		// Slightly larger squares leave no lines between them.
+		for (y in 0 until code.height) for (x in 0 until code.width) if (code[x, y]) drawRect(Color.Black, Offset(x * side, y * side), Size(side + 1, side + 1))
+	}
 }
 
 @Composable

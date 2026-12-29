@@ -1,14 +1,19 @@
 import { DurableObject } from "cloudflare:workers";
 
 import { Auth, encode } from "./auth.ts";
+import type { Invite } from "./auth.ts";
+import type { VaultSummary } from "./vault.ts";
 
-interface FirstDevice {
-	vault: string;
-	id: string;
-}
-
-/** What the server knows about itself: the key it made, and which device came first. There is only one of these. */
+/** What the server knows about itself: the key it made, and which vaults it has. There is only one of these. */
 export class Owner extends DurableObject<Cloudflare.Env> {
+	constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
+		super(ctx, env);
+		ctx.storage.sql.exec(`
+			CREATE TABLE IF NOT EXISTS vaults (id TEXT PRIMARY KEY, added INTEGER NOT NULL);
+			CREATE TABLE IF NOT EXISTS used_invites (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+		`);
+	}
+
 	key(): string {
 		const { kv } = this.ctx.storage;
 		let key = kv.get<string>("key");
@@ -19,19 +24,25 @@ export class Owner extends DurableObject<Cloudflare.Env> {
 		return key;
 	}
 
-	/** Starts a vault for the first device. Returns undefined if that device has already connected. */
-	async startFirst(name: string): Promise<FirstDevice | undefined> {
-		// One at a time, so two devices asking at once cannot both be first.
-		return await this.ctx.blockConcurrencyWhile(async () => {
-			const { exports, storage } = this.ctx;
-			const first = storage.kv.get<FirstDevice>("first");
-			// A device that never connected may not have received the reply. It loses its place, so whoever asks again gets in.
-			if (first && !(await exports.FileVault.getByName(first.vault).removeUnused(first.id))) return undefined;
-			const vault = crypto.randomUUID();
-			const id = await exports.FileVault.getByName(vault).addDevice(name);
-			storage.kv.put<FirstDevice>("first", { vault, id });
-			return { vault, id };
-		});
+	/** Starts a vault by invitation, with its first device. Returns undefined if the invitation was used before. */
+	async start(invite: Invite, name: string | null, device: string): Promise<{ vault: string; id: string } | undefined> {
+		const { sql } = this.ctx.storage;
+		sql.exec("DELETE FROM used_invites WHERE expires < ?", Date.now());
+		const { rowsWritten } = sql.exec("INSERT OR IGNORE INTO used_invites VALUES (?, ?)", invite.id, invite.expires);
+		if (rowsWritten === 0) return undefined;
+		const vault = crypto.randomUUID();
+		this.addVault(vault);
+		return { vault, id: await this.ctx.exports.FileVault.getByName(vault).start(name, device) };
+	}
+
+	/** Puts a vault on the list, unless it is there already. */
+	addVault(id: string): void {
+		this.ctx.storage.sql.exec("INSERT OR IGNORE INTO vaults VALUES (?, ?)", id, Date.now());
+	}
+
+	async vaults(): Promise<VaultSummary[]> {
+		const ids = [...this.ctx.storage.sql.exec<{ id: string }>("SELECT id FROM vaults ORDER BY added, id")];
+		return await Promise.all(ids.map(({ id }) => this.ctx.exports.FileVault.getByName(id).summary()));
 	}
 }
 

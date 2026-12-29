@@ -17,7 +17,10 @@ object Native {
 	/** Has to come before anything else. */
 	external fun init(context: Context)
 
-	external fun pair(folder: String, state: String, link: String, device: String): String?
+	external fun connect(folder: String, state: String, invite: String, device: String): String?
+
+	/** Makes an invite for one more device. Returns it after the kind "invite" and a tab. */
+	external fun invite(folder: String, state: String): String
 
 	external fun leave(folder: String, state: String): String?
 

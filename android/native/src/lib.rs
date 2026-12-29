@@ -10,7 +10,7 @@ use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JObject, JString, JValue};
 use jni::sys::jlong;
 use jni::{Env, EnvUnowned, jni_sig, jni_str};
-use syncette_engine::{Connection, Controls, Error, Look, Place, Report, Vault, pair};
+use syncette_engine::{Connection, Controls, Error, Look, Place, Report, Vault, connect};
 
 type JniResult<T> = Result<T, jni::errors::Error>;
 
@@ -75,17 +75,30 @@ pub extern "system" fn Java_app_syncette_Native_init<'local>(mut env: EnvUnowned
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_syncette_Native_pair<'local>(
+pub extern "system" fn Java_app_syncette_Native_connect<'local>(
 	mut env: EnvUnowned<'local>,
 	_: JClass<'local>,
 	folder: JString<'local>,
 	state: JString<'local>,
-	link: JString<'local>,
+	invite: JString<'local>,
 	device: JString<'local>,
 ) -> JString<'local> {
 	env.with_env(|env| -> JniResult<_> {
-		let result = pair(&place(env, &folder, &state)?, &link.try_to_string(env)?, &device.try_to_string(env)?);
-		answer(env, explain(result))
+		let result = connect(&place(env, &folder, &state)?, &invite.try_to_string(env)?, &device.try_to_string(env)?);
+		answer(env, explain(result.map(|_| ())))
+	})
+	.resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Makes an invite for one more device. Unlike the others, this returns it after the kind "invite" and a tab if all went well.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_syncette_Native_invite<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>, folder: JString<'local>, state: JString<'local>) -> JString<'local> {
+	env.with_env(|env| -> JniResult<_> {
+		let text = match Connection::open(&place(env, &folder, &state)?).and_then(|connection| connection.invite()) {
+			Ok(invite) => Some(format!("invite\t{invite}")),
+			Err(error) => explain(Err(error)),
+		};
+		answer(env, text)
 	})
 	.resolve::<ThrowRuntimeExAndDefault>()
 }

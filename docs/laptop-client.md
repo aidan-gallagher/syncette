@@ -74,15 +74,18 @@ A bug here can lose files, so the client follows these rules:
 
 ## The command
 
-Six commands cover everything: `connect`, `disconnect`, `add-device`, `remove-device`, `recovery-code` and `status`. [The README](../README.md#use-it) lists them.
+Five commands cover everything: `connect`, `disconnect`, `add-device`, `remove-device` and `status`. [The README](../README.md#use-it) lists them.
 
 | Decision | Reason |
 |---|---|
-| One command connects any computer. | It tells a server's address from a link, so you do not have to know whether this computer is the first. |
+| One command connects any computer. | The invite says whether it starts a vault or joins one, so you do not have to know whether this computer is the first. |
+| The invite is part of the command. | You can copy one line and run it. It stays in the shell's history, but an invite works only once. If you leave it out, `connect` asks for it. |
 | `connect` also starts the background service. | When these were two commands, it was easy to forget the second and think that the files were syncing. |
 | No command to sync now. | A connected folder always syncs. `syncette sync` exists for folders without the background service, but the help leaves it out. |
 | No command to pause. | Syncing costs next to nothing while nothing changes. |
 | Every error says what to do next. | Most mistakes come from running a command on the wrong computer, which no name can prevent. |
+
+**After a logout:** systemd normally stops a user's programs when the user logs out, and starts them at the next login. That is no use on a server. So `connect` also turns on **lingering**, which keeps them running and starts them with the computer. If the system does not allow that, `connect` shows the command to run. `disconnect` leaves lingering on, because your other programs may need it.
 
 systemd keeps the list of folders, as one service for each. `status` reads it from there. While a folder syncs, the client writes how it is going to `.syncette/status.json`, so that `status` can tell. `status` also looks through the folder itself, because an edit from a moment ago may not have been noticed yet.
 
@@ -97,9 +100,9 @@ syncette status --json
 - **Results and errors** are both one JSON object on standard output. The exit code is 0 only if the command worked. `status` also works when a folder is not in sync, so look at its `state`.
 - **An error** has a code in `error` that stays the same between versions, a `message`, and what to do about it in `next`.
 - **Fields** can be added in later versions, but not renamed or removed.
-- **The recovery code** is not in the output of `connect --json`, because what programs print is often kept, or sent to an AI provider. For a new vault, the field `recoveryCommand` has the command that shows the code.
+- **An invite** is in the field `invite` of `add-device --json`, and `command` has the whole command for the other computer.
 - **Questions** are only for people at a terminal. Otherwise, a command that lacks something fails and says what.
-- **A server with a key** needs it in the variable `SYNCETTE_KEY`.
+- **What programs print** is often kept, or sent to an AI provider. An invite from `add-device` gives access to your files until it is used, or for ten minutes.
 
 `state` in `status` is one of these:
 
@@ -121,7 +124,7 @@ An agent often reads a file, works for a minute, and then writes the whole file 
 If this happens often, give the agent a folder of its own that only syncs before and after its work:
 
 ```bash
-syncette connect --no-background ~/agent-folder '<link>'  # once
+syncette connect --no-background ~/agent-folder <invite>  # once, with an invite from "syncette add-device"
 
 syncette sync ~/agent-folder
 # the agent works here

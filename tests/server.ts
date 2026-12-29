@@ -5,7 +5,7 @@ import { createServer } from "vite";
 import type { Plugin } from "vite";
 import type { TestProject } from "vitest/node";
 
-export const SERVER_KEY = "only-for-tests-0123456789-0123456789";
+export const PASSWORD = "only-for-tests";
 
 declare module "vitest" {
 	interface ProvidedContext {
@@ -13,9 +13,15 @@ declare module "vitest" {
 	}
 }
 
+interface Secrets {
+	password?: string;
+	/** Few servers have one. The others make their own. */
+	key?: string;
+}
+
 /** Runs the real Worker locally, so tests go through the same HTTP and WebSocket paths as real devices. It starts out empty, and keeps what it stores in `folder`, if there is one. */
-export async function startServer(key: string, plugins: Plugin[] = [], folder?: string): Promise<{ origin: string; close: () => Promise<void> }> {
-	Object.assign(process.env, { SERVER_KEY: key, CLOUDFLARE_INCLUDE_PROCESS_ENV: "true" });
+export async function startServer({ password = PASSWORD, key = "" }: Secrets = {}, plugins: Plugin[] = [], folder?: string): Promise<{ origin: string; close: () => Promise<void> }> {
+	Object.assign(process.env, { ADMIN_PASSWORD: password, SERVER_KEY: key, CLOUDFLARE_INCLUDE_PROCESS_ENV: "true" });
 	// Test files run at the same time, and servers that share a cache delete files from it that another is about to load.
 	const cacheDir = `node_modules/.vite/server-${randomUUID()}`;
 	const server = await createServer({
@@ -46,9 +52,9 @@ export const withSetting = (name: string, value: string, where = "vault"): Plugi
 	},
 });
 
-/** Most tests share a server that was given a key, because that one lets every test start a vault of its own. */
+/** Most tests share a server, and each starts a vault of its own there. */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-	const { origin, close } = await startServer(SERVER_KEY);
+	const { origin, close } = await startServer();
 	project.provide("server", origin);
 	return close;
 }

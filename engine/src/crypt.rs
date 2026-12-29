@@ -15,8 +15,6 @@ use crate::{Error, Result};
 
 const KEY_BYTES: usize = 32;
 const SECRET_BYTES: usize = 16;
-/// At the end of a key in a recovery code, to notice a mistake in it.
-const CHECK_BYTES: usize = 4;
 const TAG_BYTES: usize = 16;
 /// Files are encrypted in parts, so that a large one never has to be in memory as a whole.
 const PART_BYTES: usize = 64 * 1024;
@@ -69,19 +67,6 @@ impl Crypt {
 
 	pub fn bytes(&self) -> &[u8] {
 		&self.0.vault
-	}
-
-	/// Reads the key as `text` writes it. Returns nothing if there is a mistake in it. The server could not tell, and files
-	/// that were sent with a wrong key would stop every other device from reading the vault.
-	pub fn from_text(text: &str) -> Option<Self> {
-		let bytes = BASE64.decode(text).ok()?;
-		Self::from_bytes(bytes.get(..KEY_BYTES)?).filter(|crypt| crypt.text() == text)
-	}
-
-	/// The key for in a recovery code.
-	pub fn text(&self) -> String {
-		let check = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &self.0.vault), b"syncette/1/check");
-		BASE64.encode([&self.0.vault[..], &check.as_ref()[..CHECK_BYTES]].concat())
 	}
 
 	/// The name of a content. Nobody can tell what it belongs to without the key, not even by trying contents that they know.
@@ -192,7 +177,7 @@ impl Crypt {
 		(BASE64.encode(secret), BASE64.encode(key))
 	}
 
-	/// Reads the vault's key, with the secret from a pairing link.
+	/// Reads the vault's key, with the secret from an invite.
 	pub fn unlock(vault: &str, secret: &str, locked: &str) -> Option<Self> {
 		let mut key = BASE64.decode(locked).ok()?;
 		let key = secret_cipher(&BASE64.decode(secret).ok()?).open_in_place(nonce_of(0), Aad::from(vault), &mut key).ok()?;
@@ -205,7 +190,7 @@ fn statement(id: &str, version: u64, sealed_path: &str, hash: Option<&str>) -> S
 	hash.map_or_else(|| format!("{id}:{version}::"), |hash| format!("{id}:{version}:{sealed_path}:{hash}"))
 }
 
-/// Whether this could be the secret from a pairing link.
+/// Whether this could be the secret from an invite.
 pub fn is_secret(text: &str) -> bool {
 	BASE64.decode(text).is_ok_and(|bytes| bytes.len() == SECRET_BYTES)
 }
@@ -342,15 +327,6 @@ mod tests {
 		assert_eq!(Crypt::unlock("vault", &secret, &locked).unwrap().bytes(), crypt.bytes());
 		assert!(Crypt::unlock("other", &secret, &locked).is_none());
 		assert!(Crypt::unlock("vault", &crypt.lock("vault").0, &locked).is_none());
-		assert_eq!(Crypt::from_text(&crypt.text()).unwrap().bytes(), crypt.bytes());
-		let text = crypt.text();
-		for index in 0..text.len() {
-			let other = if text.as_bytes()[index] == b'A' { "B" } else { "A" };
-			assert!(Crypt::from_text(&format!("{}{other}{}", &text[..index], &text[index + 1..])).is_none());
-		}
-		for wrong in ["", "short", &text[1..], &BASE64.encode(crypt.bytes()), &format!("{text}AAAA")] {
-			assert!(Crypt::from_text(wrong).is_none(), "{wrong}");
-		}
 	}
 
 	/// Files on servers are in this format, so it cannot change by accident. `tests/encryption.test.ts` checks the same values with other code.

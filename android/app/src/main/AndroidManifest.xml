@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 	<uses-permission android:name="android.permission.INTERNET" />
 	<uses-permission android:name="android.permission.WAKE_LOCK" />
+	<!-- To scan an invite. Android asks for it only then, and pasting works without it. -->
+	<uses-permission android:name="android.permission.CAMERA" />
+	<uses-feature android:name="android.hardware.camera" android:required="false" />
 	<!-- To sync whenever the phone is unlocked, also after a restart. -->
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -31,14 +34,16 @@
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
-			<!-- The button on the server's pairing page. -->
+			<!-- The button on the page that an invite opens in a browser. -->
 			<intent-filter>
 				<action android:name="android.intent.action.VIEW" />
 				<category android:name="android.intent.category.DEFAULT" />
 				<category android:name="android.intent.category.BROWSABLE" />
-				<data android:scheme="syncette" android:path="/pair" android:host="*" />
+				<data android:scheme="syncette" android:path="/invite" android:host="*" />
 			</intent-filter>
 		</activity>
+		<!-- Turns with the phone. The library's own setting keeps it on its side. -->
+		<activity android:name="com.journeyapps.barcodescanner.CaptureActivity" android:screenOrientation="fullSensor" tools:replace="android:screenOrientation" />
 		<service
 			android:name=".WatcherService"
 			android:exported="true"

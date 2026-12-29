@@ -89,12 +89,18 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 	}
 
 	/** Connects a folder to a vault, and syncs it for the first time. */
-	fun pair(folder: String, link: String, device: String) = run({ Native.pair(folder, state.path, webLink(link), device) }) { failure ->
+	fun connect(folder: String, invite: String, device: String) = run({ Native.connect(folder, state.path, webInvite(invite), device) }) { failure ->
 		// A state without access is of no use, and would be in the way of the next try.
 		if (failure != null) return@run
 		settings.folder = folder
 		mutableStatus.update { it.copy(folder = folder) }
 		syncNow()
+	}
+
+	/** Makes an invite for one more device. Takes a moment, and works while the engine syncs. */
+	fun invite(): Result<String> {
+		val answer = Native.invite(settings.folder.orEmpty(), state.path)
+		return if (answer.startsWith("invite\t")) Result.success(answer.substringAfter('\t')) else Result.failure(Exception(answer.substringAfter('\t')))
 	}
 
 	/** Forgets the vault. The files stay on the phone. */

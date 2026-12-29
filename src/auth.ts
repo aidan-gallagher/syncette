@@ -4,7 +4,11 @@ export interface Invite {
 	expires: number;
 }
 
+/** For one more device in a vault. */
 const INVITE_MS = 10 * 60 * 1000;
+/** For a new vault. This one often goes to somebody else, who may not read it straight away. */
+const START_MS = 24 * 60 * 60 * 1000;
+const SESSION_MS = 60 * 60 * 1000;
 export const MIN_KEY_LENGTH = 32;
 
 /**
@@ -20,11 +24,6 @@ export class Auth {
 		this.key = crypto.subtle.importKey("raw", new TextEncoder().encode(secret), algorithm, false, ["sign", "verify"]);
 	}
 
-	/** Whether this is the server's own key, which it takes to start a vault. */
-	async isKey(given: unknown): Promise<boolean> {
-		return typeof given === "string" && given.length >= MIN_KEY_LENGTH && this.verify("key", await new Auth(given).sign("key"));
-	}
-
 	async deviceToken(vault: string, device: string): Promise<string> {
 		return `${device}.${await this.sign(`device/${vault}/${device}`)}`;
 	}
@@ -35,25 +34,33 @@ export class Auth {
 		return (await this.verify(`device/${vault}/${device}`, signature)) ? device : undefined;
 	}
 
-	async invite(vault: string): Promise<Invite & { code: string }> {
-		const [id, expires] = [crypto.randomUUID(), Date.now() + INVITE_MS];
-		return { id, expires, code: `${id}.${expires}.${await this.sign(`invite/${vault}/${id}.${expires}`)}` };
+	/** Makes a code for one more device in a vault, or without one, for a new vault. */
+	async invite(vault?: string): Promise<Invite & { code: string }> {
+		const [id, expires] = [crypto.randomUUID(), Date.now() + (vault ? INVITE_MS : START_MS)];
+		return { id, expires, code: `${id}.${expires}.${await this.sign(invitation(id, expires, vault))}` };
 	}
 
-	/** Returns the invitation's ID and expiry. Whether it was used before is for the vault to say. */
-	async openInvite(vault: string, code: unknown): Promise<Invite | undefined> {
+	/** Returns the invitation's ID and expiry. Whether it was used before is not for this to say. */
+	async openInvite(code: unknown, vault?: string): Promise<Invite | undefined> {
 		const [id, expires, signature] = String(code).split(".");
-		if (!(await this.verify(`invite/${vault}/${id}.${expires}`, signature))) return undefined;
+		if (!(await this.verify(invitation(id, expires, vault), signature))) return undefined;
 		return Number(expires) > Date.now() ? { id: id!, expires: Number(expires) } : undefined;
 	}
 
-	/** For when no device is left that could invite another. */
-	async recoveryCode(vault: string): Promise<string> {
-		return this.sign(`recovery/${vault}`);
+	/** Compares signatures and not the passwords, so that the time it takes says nothing. */
+	async isPassword(password: string, given: string): Promise<boolean> {
+		return await this.verify(`password/${password}`, await this.sign(`password/${given}`));
 	}
 
-	async isRecoveryCode(vault: string, code: unknown): Promise<boolean> {
-		return this.verify(`recovery/${vault}`, code);
+	/** Shows that the owner signed in. A new password ends it. */
+	async session(password: string): Promise<string> {
+		const expires = Date.now() + SESSION_MS;
+		return `${expires}.${await this.sign(`session/${expires}/${password}`)}`;
+	}
+
+	async isSession(password: string, session: string): Promise<boolean> {
+		const [expires, signature] = session.split(".");
+		return (await this.verify(`session/${expires}/${password}`, signature)) && Number(expires) > Date.now();
 	}
 
 	private async sign(text: string): Promise<string> {
@@ -67,6 +74,8 @@ export class Auth {
 		return await crypto.subtle.verify("HMAC", await this.key, bytes, new TextEncoder().encode(text));
 	}
 }
+
+const invitation = (id: unknown, expires: unknown, vault?: string) => `${vault ? `invite/${vault}` : "start"}/${id}.${expires}`;
 
 /** Writes bytes with characters that are safe in an address. */
 export const encode = (bytes: Uint8Array): string => bytes.toBase64({ alphabet: "base64url", omitPadding: true });

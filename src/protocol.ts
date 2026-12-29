@@ -48,10 +48,8 @@ export interface Calls {
 	set: { request: Change; result: SetReply };
 	/** The versions of the file with this ID that the server still has, newest first. */
 	versions: { request: string; result: Version[] };
-	/** Makes a code that lets one more device join, once, within ten minutes. That device gets what is sent here: the vault's key, locked with a secret that only the pairing link has. */
+	/** Makes a code that lets one more device join, once, within ten minutes. That device gets what is sent here: the vault's key, locked with a secret that only the invite has. */
 	invite: { request: string; result: string };
-	/** Returns a code that lets a device join at any time. It is always the same one. */
-	recovery: { request: undefined; result: string };
 	devices: { request: undefined; result: Device[] };
 	removeDevice: { request: string; result: null };
 }

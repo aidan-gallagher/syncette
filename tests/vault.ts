@@ -4,7 +4,7 @@ import { inject } from "vitest";
 import { API, CHECKSUM } from "../src/protocol.ts";
 import type { Call, CallReply, Calls, Change, FileInfo, SetReply } from "../src/protocol.ts";
 import { hashOf, lock, newKey, openContent, openPath, prove, sealContent, sealPath, sha256, unlock } from "./crypt.ts";
-import { SERVER_KEY } from "./server.ts";
+import { PASSWORD } from "./server.ts";
 
 /** What a device needs to reach its vault. */
 export interface Connection {
@@ -21,7 +21,50 @@ async function connect(server: string, path: string, body: object): Promise<Omit
 	return { server, vault: reply.vault, token: reply.token, ...(reply.locked && { locked: reply.locked }) };
 }
 
-export const create = async (server: string, code: string | undefined, device: string): Promise<Connection> => ({ ...(await connect(server, "", { code, device })), key: newKey() });
+/** Sends a form as a browser does, but does not follow where that leads. */
+export const post = (address: string, form: Record<string, string> = {}, headers: Record<string, string> = {}) =>
+	fetch(address, { method: "POST", body: new URLSearchParams(form), headers: { "Sec-Fetch-Site": "same-origin", ...headers }, redirect: "manual" });
+
+/** Signs in as the server's owner. Returns the cookie. */
+export async function signIn(server: string, password = PASSWORD): Promise<string> {
+	const response = await post(server, { password });
+	if (response.status !== 303) throw new Error(`Cannot sign in: ${response.status}`);
+	return response.headers.get("Set-Cookie")!.split(";")[0]!;
+}
+
+/** Returns a page of the server, as somebody with this cookie sees it. */
+export const read = async (server: string, Cookie = "", path = "/") => (await fetch(server + path, { headers: { Cookie } })).text();
+
+const sessions = new Map<string, Promise<string>>();
+
+/** Returns the invite for a new vault that the server's page shows. */
+export async function startInvite(server = inject("server")): Promise<string> {
+	const ask = async () => {
+		// Kept, because a server lets nobody sign in too often.
+		if (!sessions.has(server)) sessions.set(server, signIn(server));
+		const page = await (await post(`${server}/new-vault`, {}, { Cookie: await sessions.get(server)! })).text();
+		return page.match(/id="invite">([^<]+)</)?.[1];
+	};
+	const invite = await ask();
+	if (invite) return invite;
+	// Another server can have the same address by now.
+	sessions.delete(server);
+	return (await ask())!;
+}
+
+/** What is in an invite. Its code has dots of its own. */
+export function values(invite: string): { start?: string; vault?: string; code?: string; secret?: string } {
+	const { start, join } = Object.fromEntries(new URLSearchParams(new URL(invite).hash.slice(1)));
+	if (!join) return { start };
+	const parts = join.split(".");
+	return { vault: parts[0], code: parts.slice(1, -1).join("."), secret: parts.at(-1) };
+}
+
+/** Starts a vault with the code of an invite. */
+export const create = async (server: string, code: string | null | undefined, device: string, name?: string): Promise<Connection> => ({
+	...(await connect(server, "", { code, device, name })),
+	key: newKey(),
+});
 
 /** Joins with a code, and with the secret that came with it. */
 export async function join(server: string, vault: string, code: string, device: string, secret = ""): Promise<Connection> {
@@ -29,7 +72,7 @@ export async function join(server: string, vault: string, code: string, device: 
 	return { ...connection, key: unlock(vault, secret, locked!) };
 }
 
-export const newVault = (server = inject("server")) => create(server, SERVER_KEY, "First device");
+export const newVault = async (server = inject("server"), name?: string) => create(server, values(await startInvite(server)).start, "First device", name);
 
 export async function call(connection: Connection, call: Call): Promise<{ status: number; reply: CallReply }> {
 	const response = await fetch(`${connection.server}${API}/${connection.vault}/call`, {
@@ -66,7 +109,7 @@ export function readable<T>({ key }: Connection, value: T): T {
 	}) as T;
 }
 
-/** Returns what goes in a pairing link. */
+/** Returns what goes in an invite. */
 export async function invite(vault: Connection): Promise<{ code: string; secret: string }> {
 	const { secret, locked } = lock(vault.key, vault.vault);
 	return { code: await ask(vault, "invite", locked), secret };
@@ -78,7 +121,11 @@ export async function add(vault: Connection, device: string): Promise<Connection
 	return join(vault.server, vault.vault, code, device, secret);
 }
 
-export const link = async (vault: Connection) => `${vault.server}/pair#${new URLSearchParams({ vault: vault.vault, ...(await invite(vault)) })}`;
+/** The invite for one more device in a vault. */
+export async function link(vault: Connection): Promise<string> {
+	const { code, secret } = await invite(vault);
+	return `${vault.server}/invite#join=${vault.vault}.${code}.${secret}`;
+}
 
 const address = ({ server, vault }: Connection, hash: string) => `${server}${API}/${vault}/files/${hash}`;
 

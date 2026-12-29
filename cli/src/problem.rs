@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 
 use crate::shell;
 
+const WHERE_FROM: &str = "For a new vault, open your server's address in a browser, and press New vault. For a vault that you have, run \"syncette add-device\" on a computer that is connected";
+
 pub type Result<T> = std::result::Result<T, Problem>;
 
 #[derive(Debug)]
@@ -57,11 +59,10 @@ impl Problem {
 /// What people type when they have not read the help yet.
 fn likely(typed: &str) -> Option<&'static str> {
 	Some(match typed {
-		"add" | "create" | "folder" | "init" | "install" | "join" | "login" | "pair" | "resume" | "setup" | "start" | "up" => "connect <folder> <address or link>",
+		"add" | "create" | "folder" | "init" | "install" | "join" | "login" | "pair" | "resume" | "setup" | "start" | "up" => "connect <folder> <invite>",
 		"add-phone" | "device" | "invite" | "link" | "qr" => "add-device",
 		"revoke" => "remove-device <name>",
 		"down" | "leave" | "pause" | "remove" | "stop" | "uninstall" | "unlink" => "disconnect <folder>",
-		"backup" | "key" | "recover" | "recovery" | "recovery-key" | "restore" => "recovery-code",
 		"check" | "devices" | "info" | "list" | "log" | "ls" | "ps" => "status",
 		_ => return None,
 	})
@@ -72,12 +73,9 @@ impl From<Error> for Problem {
 		let message = error.to_string();
 		let (code, next) = match &error {
 			Error::Offline(_) => ("offline", None),
-			Error::Removed => ("removed", Some("Run \"syncette add-device\" on a computer that is connected, and \"syncette connect <folder> <link>\" here".into())),
-			Error::NeedsKey => ("needs_key", Some("Put it in SYNCETTE_KEY, and run this again".into())),
-			Error::NeedsLink => {
-				("needs_link", Some("Run \"syncette add-device\" on a computer that is connected, and use the link that it shows instead of the address. If you lost every device, use your recovery code".into()))
-			}
-			Error::NotConnected(folder) => ("not_connected", Some(format!("Run \"syncette connect {} <address or link>\"", shell(folder)))),
+			Error::Removed => ("removed", Some("Run \"syncette add-device\" on a computer that is connected, and the command that it shows here".into())),
+			Error::NotAnInvite => ("not_an_invite", Some(WHERE_FROM.into())),
+			Error::NotConnected(folder) => ("not_connected", Some(format!("Run \"syncette connect {} <invite>\". {WHERE_FROM}", shell(folder)))),
 			Error::AlreadyConnected(folder) => ("already_connected", Some(format!("To connect it to something else, run \"syncette disconnect {}\" first", shell(folder)))),
 			Error::Busy(_) => ("busy", None),
 			Error::Refused(_) => ("refused", None),

@@ -2,8 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 
 import { REMOVED } from "./protocol.ts";
 import type { Call, CallReply, Change, Device, FileInfo, ServerMessage, SetReply, Version } from "./protocol.ts";
-import type { Auth, Invite } from "./auth.ts";
-import { serverAuth } from "./server.ts";
+import type { Invite } from "./auth.ts";
+import { serverAuth, theServer } from "./server.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How long old versions and deleted files are kept. */
@@ -20,6 +20,14 @@ const ONLINE_MS = 45_000;
 
 type FileRow = { id: string; path: string; version: number; hash: string | null; proof: string };
 type VersionRow = { version: number; device: string; time: number; hash: string | null };
+
+/** What the server's owner gets to see of a vault. */
+export interface VaultSummary {
+	name: string | null;
+	devices: string[];
+	/** How much the bucket holds, with old versions. */
+	bytes: number;
+}
 
 /** One vault: the list of its files, and the devices that may open it. Callers have to check a device's token first. */
 export class FileVault extends DurableObject<Cloudflare.Env> {
@@ -49,27 +57,53 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 	}
 
-	addDevice(name: string): string {
+	/** Notes the name of a new vault, and adds its first device. */
+	start(name: string | null, device: string): string {
+		this.ctx.storage.kv.put("name", name);
+		return this.addDevice(device);
+	}
+
+	/** Vaults from before they had names have none. */
+	private vaultName(): string | null {
+		return this.ctx.storage.kv.get<string | null>("name") ?? null;
+	}
+
+	/** For the server's owner, who can see this much without the vault's key. */
+	async summary(): Promise<VaultSummary> {
+		let bytes = 0;
+		let cursor: string | undefined;
+		do {
+			const page = await this.env.FILES.list({ prefix: contentKey(this.ctx.id.name!, ""), cursor });
+			for (const { size } of page.objects) bytes += size;
+			cursor = page.truncated ? page.cursor : undefined;
+		} while (cursor);
+		return { name: this.vaultName(), devices: this.devices().map(({ name }) => name), bytes };
+	}
+
+	/** Vaults from before the server had a list of them are not on it yet. */
+	private async putOnList(): Promise<void> {
+		const { kv } = this.ctx.storage;
+		if (kv.get("listed")) return;
+		await theServer(this.ctx.exports).addVault(this.ctx.id.name!);
+		kv.put("listed", true);
+	}
+
+	private addDevice(name: string): string {
 		const id = crypto.randomUUID();
 		const now = Date.now();
 		this.ctx.storage.sql.exec("INSERT INTO devices VALUES (?, ?, ?, ?)", id, name, now, now);
 		return id;
 	}
 
-	/** Removes a device that has never connected. Returns false if it has. */
-	removeUnused(id: string): boolean {
-		return this.ctx.storage.sql.exec("DELETE FROM devices WHERE id = ? AND seen = added", id).rowsWritten > 0;
-	}
-
 	/** Adds a device by invitation, and hands it the locked key that came with that. Returns undefined if the invitation was used before. */
-	join(invite: Invite, name: string): { id: string; locked: string | null } | undefined {
+	join(invite: Invite, device: string): { id: string; name: string | null; locked: string | null } | undefined {
 		const { sql } = this.ctx.storage;
 		sql.exec("DELETE FROM used_invites WHERE expires < ?", Date.now());
 		const { rowsWritten } = sql.exec("INSERT OR IGNORE INTO used_invites VALUES (?, ?)", invite.id, invite.expires);
 		if (rowsWritten === 0) return undefined;
 		// Gone from here on, so an old link opens nothing.
 		const [key] = [...sql.exec<{ locked: string }>("DELETE FROM locked_keys WHERE invite = ? RETURNING locked", invite.id)];
-		return { id: this.addDevice(name), locked: key?.locked ?? null };
+		return { id: this.addDevice(device), name: this.vaultName(), locked: key?.locked ?? null };
 	}
 
 	/** Forgets the locked keys of invitations that nobody used in time. */
@@ -117,6 +151,7 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		try {
 			switch (call.type) {
 				case "list":
+					await this.putOnList();
 					return { result: this.list() };
 				case "set":
 					return { result: this.set(call.request!, device) };
@@ -124,8 +159,6 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 					return { result: this.versions(String(call.request)) };
 				case "invite":
 					return { result: await this.invite(call.request) };
-				case "recovery":
-					return { result: await (await this.auth()).recoveryCode(this.ctx.id.name!) };
 				case "devices":
 					return { result: this.devices() };
 				case "removeDevice":
@@ -139,13 +172,9 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		}
 	}
 
-	private auth(): Promise<Auth> {
-		return serverAuth(this.env, this.ctx.exports);
-	}
-
 	private async invite(locked: unknown): Promise<string> {
 		if (typeof locked !== "string" || !/^[\w-]{1,200}$/.test(locked)) throw new Error("Invalid locked key");
-		const { id, expires, code } = await (await this.auth()).invite(this.ctx.id.name!);
+		const { id, expires, code } = await (await serverAuth(this.env, this.ctx.exports)).invite(this.ctx.id.name!);
 		this.ctx.storage.sql.exec("INSERT INTO locked_keys VALUES (?, ?, ?)", id, locked, expires);
 		if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(expires);
 		return code;
@@ -295,6 +324,5 @@ export const isHash = (hash: unknown): hash is string => typeof hash === "string
 /** Encrypted paths look like this. The server cannot check what is in them, so devices have to. */
 const isPath = (path: unknown): path is string => typeof path === "string" && /^[\w-]{80,4100}$/.test(path);
 
-export function deviceName(name: unknown): string {
-	return (typeof name === "string" && name.trim().slice(0, 60)) || "Unnamed device";
-}
+/** Takes a name that a device sent. Returns null if there is none in it. */
+export const cleanName = (name: unknown): string | null => (typeof name === "string" && name.trim().slice(0, 60)) || null;

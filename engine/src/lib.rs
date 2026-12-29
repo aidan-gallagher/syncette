@@ -17,7 +17,7 @@ pub use error::Error;
 pub use report::{Report, plain};
 pub use rules::utc;
 pub use server::Device;
-pub use vault::{Connection, Controls, Place, Vault, create, disconnect, is_syncing, pair, waiting};
+pub use vault::{Connection, Controls, Joined, Place, Vault, connect, disconnect, is_syncing, waiting};
 pub use watch::Look;
 
 pub type Result<T> = std::result::Result<T, Error>;

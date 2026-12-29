@@ -85,18 +85,12 @@ pub struct Access {
 #[derive(Deserialize)]
 struct Welcome {
 	vault: String,
+	#[serde(default)]
+	name: Option<String>,
 	token: String,
-	/// The vault's key, for the secret in the pairing link.
+	/// The vault's key, for the secret in the invite.
 	#[serde(default)]
 	locked: Option<String>,
-}
-
-/// How a new device gets the vault's key.
-pub enum KeySource {
-	/// With the secret from a pairing link.
-	Secret(String),
-	/// From a recovery link, which has the key itself.
-	Key(Crypt),
 }
 
 /// Checks a server's address, and leaves out everything after the host.
@@ -110,31 +104,23 @@ pub fn origin(address: &str) -> Result<String> {
 	Ok(url.origin().ascii_serialization())
 }
 
-/// Starts a new vault on a server, with this device as its first.
-pub fn create(server: &str, key: Option<&str>, device: &str) -> Result<Access> {
-	match connect(server, "", &json!({ "code": key, "device": device })) {
-		Err(Error::Refused(_)) if key.is_none() => Err(Error::NeedsKey),
-		welcome => welcome.map(|Welcome { vault, token, .. }| Access { server: server.into(), vault, token, crypt: Crypt::random() }),
-	}
+/// Starts a new vault, with the code from an invite and with this device as its first. Returns its name too.
+pub fn create(server: &str, code: &str, name: Option<&str>, device: &str) -> Result<(Access, Option<String>)> {
+	let Welcome { vault, name, token, .. } = ask_in(server, "", &json!({ "code": code, "name": name, "device": device }))?;
+	Ok((Access { server: server.into(), vault, token, crypt: Crypt::random() }, name.map(|name| plain(&name))))
 }
 
-/// Adds this device to a vault, with the code from a pairing link or a recovery link.
-pub fn join(server: &str, vault: &str, code: &str, key: KeySource, device: &str) -> Result<Access> {
-	let Welcome { token, locked, .. } = connect(server, &format!("/{vault}/join"), &json!({ "code": code, "device": device }))?;
-	let crypt = match key {
-		KeySource::Key(crypt) => crypt,
-		KeySource::Secret(secret) => locked
-			.and_then(|locked| Crypt::unlock(vault, &secret, &locked))
-			.ok_or_else(|| Error::Refused("This pairing link does not fit the vault's key. Make a new one on a device that is connected".into()))?,
-	};
-	Ok(Access { server: server.into(), vault: vault.into(), token, crypt })
+/// Adds this device to a vault, with the code and the secret from an invite. Returns the vault's name too.
+pub fn join(server: &str, vault: &str, code: &str, secret: &str, device: &str) -> Result<(Access, Option<String>)> {
+	let Welcome { name, token, locked, .. } = ask_in(server, &format!("/{vault}/join"), &json!({ "code": code, "device": device }))?;
+	let crypt = locked
+		.and_then(|locked| Crypt::unlock(vault, secret, &locked))
+		.ok_or_else(|| Error::Refused("This invite does not fit the vault's key. Get a new one from a device that is connected".into()))?;
+	Ok((Access { server: server.into(), vault: vault.into(), token, crypt }, name.map(|name| plain(&name))))
 }
 
-fn connect(server: &str, path: &str, body: &Value) -> Result<Welcome> {
-	let response = agent().post(format!("{server}{API}{path}")).send_json(body).map_err(offline)?;
-	let status = response.status().as_u16();
-	let is_conflict = status == 409;
-	read_json(response, MAX_ANSWER_BYTES, |error| if is_conflict { Error::NeedsLink } else { Error::Refused(error) })
+fn ask_in(server: &str, path: &str, body: &Value) -> Result<Welcome> {
+	read_json(agent().post(format!("{server}{API}{path}")).send_json(body).map_err(offline)?, MAX_ANSWER_BYTES, Error::Refused)
 }
 
 #[derive(Clone)]
@@ -203,11 +189,6 @@ impl Server {
 	pub fn invite(&self) -> Result<(String, String)> {
 		let (secret, locked) = self.crypt().lock(&self.access.vault);
 		Ok((self.call("invite", &json!(locked))?, secret))
-	}
-
-	/// A code that lets a device join at any time, for when no other device is left.
-	pub fn recovery(&self) -> Result<String> {
-		self.call("recovery", &Value::Null)
 	}
 
 	pub fn devices(&self) -> Result<Vec<Device>> {
@@ -356,7 +337,7 @@ mod tests {
 	#[test]
 	fn accepts_only_safe_addresses() {
 		assert_eq!(origin("notes.example.com/").unwrap(), "https://notes.example.com");
-		assert_eq!(origin("https://notes.example.com/pair#x").unwrap(), "https://notes.example.com");
+		assert_eq!(origin("https://notes.example.com/invite#x").unwrap(), "https://notes.example.com");
 		assert_eq!(origin("http://localhost:8787").unwrap(), "http://localhost:8787");
 		assert!(origin("http://notes.example.com").is_err());
 		assert!(origin("ftp://localhost").is_err());

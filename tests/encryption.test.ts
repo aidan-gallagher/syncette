@@ -8,27 +8,11 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { API } from "../src/protocol.ts";
 import type { FileInfo, Version } from "../src/protocol.ts";
 import { hashOf, newKey, openContent, openPath, prove, sealContent, sealPath } from "./crypt.ts";
-import { cleanUp, Folder, json, syncette } from "./syncette.ts";
-import { SERVER_KEY } from "./server.ts";
-import { ask, call, link, newVault, save, sleep, until, upload } from "./vault.ts";
+import { cleanUp, connectFolder, Folder, json, syncette } from "./syncette.ts";
+import { ask, call, link, newVault, save, sleep, startInvite, until, upload, values } from "./vault.ts";
 import type { Connection } from "./vault.ts";
 
 afterAll(cleanUp);
-
-const values = (address: string) => new URLSearchParams(new URL(address).hash.slice(1));
-
-/** The same link with one of its values changed, or left out. */
-function changed(address: string, name: string, value: string | null): string {
-	const url = new URL(address);
-	const all = values(address);
-	if (value === null) all.delete(name);
-	else all.set(name, value);
-	url.hash = all.toString();
-	return url.href;
-}
-
-/** Changes the first letter, so that it still looks like what it was. */
-const spoiled = (text: string) => (text.startsWith("A") ? "B" : "A") + text.slice(1);
 
 const connectOnce = (folder: Folder, address: string) => json(["connect", folder.path, address, "--no-background"]);
 const list = async (vault: Connection) => (await call(vault, { type: "list" })).reply as { result: FileInfo[] };
@@ -80,7 +64,6 @@ describe("what the server gets to see", () => {
 	let proxy: Server;
 	let origin: string;
 	let vault: Connection;
-	let recovery: string;
 
 	const sent = () => recorded.filter((stream) => stream.fromDevice).map((stream) => Buffer.concat(stream.chunks));
 	const everything = () => [...recorded.map((stream) => Buffer.concat(stream.chunks)), ...stored];
@@ -108,22 +91,19 @@ describe("what the server gets to see", () => {
 		});
 		await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
 		origin = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
-		const through = async () => {
-			const first = await newVault();
-			return (await link(first)).replace(first.server, origin);
-		};
+		const through = async () => (await startInvite()).replace(inject("server"), origin);
 
 		const a = new Folder();
 		a.write("Quokkafolder/Marzipanfile.md", "Xylophonetext\n");
 		a.write("Quokkafolder/picture.bin", Buffer.concat([Buffer.from([0, 255, 128]), Buffer.from("Platypusbinary"), randomBytes(2_000_000)]));
 		a.write("Capybaradeleted.md", "Capybaradeleted\n");
-		await syncette("connect", a.path, await through(), "--name", control, "--no-background");
+		await connectFolder(a, await through(), control);
 
-		// A second device, with a pairing link that the program made itself.
+		// A second device, with an invite that the program made itself.
 		const b = new Folder();
-		const pairing = (await json(["add-device", a.path])).link as string;
-		secrets.push(values(pairing).get("secret")!);
-		await syncette("connect", b.path, pairing, "--no-background");
+		const pairing = (await json(["add-device", a.path])).invite as string;
+		secrets.push(values(pairing).secret!);
+		await connectFolder(b, pairing);
 		b.watch();
 		await until(() => b.log.includes("Connected"));
 
@@ -136,12 +116,6 @@ describe("what the server gets to see", () => {
 		b.write("Axolotlfolder/Narwhalmoved.md", "Xylophonetext\nWombatedit\nOcelotsecond\n");
 		await until(async () => (await a.sync(), a.read("Axolotlfolder/Narwhalmoved.md").includes("Ocelotsecond")));
 		b.kill();
-
-		// A third one, with the recovery code.
-		recovery = (await json(["recovery-code", a.path])).recoveryCode;
-		const c = new Folder();
-		await syncette("connect", c.path, recovery, "--no-background");
-		expect(c.files()).toEqual(a.files());
 
 		// What the server has, asked directly.
 		vault = a.access();
@@ -175,14 +149,10 @@ describe("what the server gets to see", () => {
 		expect(words.filter((word) => found(word, everything()) || found(Buffer.from(word).toString("base64url"), everything()))).toEqual([]);
 	});
 
-	it("never gets the vault's key, a pairing link's secret, or the recovery code's key", () => {
+	it("never gets the vault's key, or an invite's secret", () => {
 		const key = vault.key.toString("base64url");
-		const inCode = values(recovery).get("key")!;
-		expect(Buffer.from(inCode, "base64url").subarray(0, 32)).toEqual(vault.key);
-		// The other part of the recovery code is for the server, so it has to be in the recording.
-		expect(found(values(recovery).get("code")!, sent())).toBe(true);
 		expect(secrets).toHaveLength(1);
-		for (const secret of [key, inCode, ...secrets]) {
+		for (const secret of [key, ...secrets]) {
 			expect(secret.length).toBeGreaterThan(20);
 			for (const form of forms(secret)) expect(found(form, everything())).toBe(false);
 		}
@@ -257,7 +227,7 @@ describe.concurrent("a server that was taken over", () => {
 		servers.push(relay);
 		await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", resolve));
 		const folder = new Folder();
-		await syncette("connect", folder.path, (await link(vault)).replace(vault.server, `http://127.0.0.1:${(relay.address() as AddressInfo).port}`), "--no-background");
+		await connectFolder(folder, (await link(vault)).replace(vault.server, `http://127.0.0.1:${(relay.address() as AddressInfo).port}`));
 		return { folder, attack: (next) => (alter = next) };
 	}
 
@@ -379,15 +349,15 @@ describe.concurrent("an entry in the list that cannot be read", () => {
 	});
 });
 
-describe.concurrent("pairing", () => {
-	it("refuses a link without a proper secret before using it up", async () => {
+describe.concurrent("an invite", () => {
+	it("refuses one without a proper secret before using it up", async () => {
 		const vault = await newVault();
 		await save(vault, "a.md", "a");
 		const good = await link(vault);
-		const secret = values(good).get("secret")!;
+		const secret = values(good).secret!;
 		const folder = new Folder();
-		for (const wrong of [null, "", "short", secret.slice(1), `${secret}AAAA`, "!".repeat(22), randomBytes(32).toString("base64url")]) {
-			expect(await connectOnce(folder, changed(good, "secret", wrong)), String(wrong)).toMatchObject({ code: 1, message: expect.stringContaining("not a complete pairing link") });
+		for (const wrong of ["", "short", secret.slice(1), `${secret}AAAA`, "!".repeat(22), randomBytes(32).toString("base64url")]) {
+			expect(await connectOnce(folder, good.replace(secret, wrong)), String(wrong)).toMatchObject({ code: 1, message: expect.stringContaining("not a complete invite") });
 		}
 		expect(await ask(vault, "devices")).toHaveLength(1);
 		expect(await connectOnce(folder, good)).toMatchObject({ code: 0, state: "synced" });
@@ -400,95 +370,24 @@ describe.concurrent("pairing", () => {
 		const good = await link(vault);
 		const folder = new Folder();
 		folder.write("own.md", "own");
-		expect(await connectOnce(folder, changed(good, "secret", randomBytes(16).toString("base64url")))).toMatchObject({ code: 1, error: "refused", message: expect.stringContaining("does not fit") });
+		expect(await connectOnce(folder, good.replace(values(good).secret!, randomBytes(16).toString("base64url")))).toMatchObject({ code: 1, error: "refused", message: expect.stringContaining("does not fit") });
 		expect(() => folder.access()).toThrow("not connected");
 		expect(await json(["sync", folder.path])).toMatchObject({ code: 1, error: "not_connected" });
 		expect(folder.files()).toEqual({ "own.md": "own" });
 		expect((await list(vault)).result).toHaveLength(1);
-		// A new link still works.
+		// A new one still works.
 		expect(await connectOnce(folder, await link(vault))).toMatchObject({ code: 0, state: "synced" });
 	});
 
 	it("hands out the locked key only once", async () => {
 		const vault = await newVault();
 		const good = await link(vault);
-		const join = async () => (await fetch(`${vault.server}${API}/${vault.vault}/join`, { method: "POST", body: JSON.stringify({ code: values(good).get("code"), device: "x" }) })).json();
+		const join = async () => (await fetch(`${vault.server}${API}/${vault.vault}/join`, { method: "POST", body: JSON.stringify({ code: values(good).code, device: "x" }) })).json();
 		expect(await join()).toMatchObject({ locked: expect.any(String) });
 		const second = await join();
 		expect(second).toMatchObject({ error: expect.stringContaining("already used") });
 		expect(second).not.toHaveProperty("locked");
 		expect(await connectOnce(new Folder(), good)).toMatchObject({ code: 1, error: "refused", message: expect.stringContaining("already used") });
-	});
-});
-
-describe.concurrent("the recovery code", () => {
-	const files = { "a.md": "a", "sub/b.md": "b" };
-
-	/** Starts a vault with the program, and returns its recovery code after every device has left it. */
-	async function abandoned(): Promise<string> {
-		const { server } = await newVault();
-		const [a, b] = [new Folder(), new Folder()];
-		for (const [path, content] of Object.entries(files)) a.write(path, content);
-		process.env.SYNCETTE_KEY = SERVER_KEY;
-		const answer = json(["connect", a.path, server, "--name", "One", "--no-background"]);
-		delete process.env.SYNCETTE_KEY;
-		const connected = await answer;
-		expect(connected).toMatchObject({ code: 0, state: "synced", recoveryCommand: `syncette recovery-code ${a.path}` });
-
-		const recovery = (await json(["recovery-code", a.path])).recoveryCode as string;
-		expect(recovery).toContain("/recover#");
-		for (const secret of [values(recovery).get("code")!, values(recovery).get("key")!, a.access().key.toString("hex")]) expect(JSON.stringify(connected)).not.toContain(secret);
-
-		const pairing = (await json(["add-device", a.path])).link as string;
-		const joined = await json(["connect", b.path, pairing, "--name", "Two", "--no-background"]);
-		expect(joined).toMatchObject({ code: 0 });
-		expect(joined).not.toHaveProperty("recoveryCommand");
-		expect(await json(["remove-device", "Two", a.path])).toMatchObject({ code: 0 });
-		const last = a.access();
-		expect(await json(["disconnect", a.path])).toMatchObject({ code: 0 });
-		expect((await call(last, { type: "devices" })).status).toBe(401);
-		return recovery;
-	}
-
-	it("brings all notes back after every device is gone", async () => {
-		const recovery = await abandoned();
-		const folder = new Folder();
-		const answer = await connectOnce(folder, recovery);
-		expect(answer).toMatchObject({ code: 0, state: "synced" });
-		expect(answer).not.toHaveProperty("recoveryCommand");
-		expect(folder.files()).toEqual(files);
-		expect((await ask(folder.access(), "devices")).length).toBe(1);
-	});
-
-	it("is refused if the server's part of it was changed", async () => {
-		const recovery = await abandoned();
-		const folder = new Folder();
-		expect(await connectOnce(folder, changed(recovery, "code", spoiled(values(recovery).get("code")!)))).toMatchObject({ code: 1, error: "refused" });
-		expect(() => folder.access()).toThrow("not connected");
-		expect(await connectOnce(folder, recovery)).toMatchObject({ code: 0, state: "synced" });
-		expect(folder.files()).toEqual(files);
-	});
-
-	it("is refused if the key in it was changed, and the right one then works", async () => {
-		const recovery = await abandoned();
-		const folder = new Folder();
-		expect(await connectOnce(folder, changed(recovery, "key", spoiled(values(recovery).get("key")!)))).toMatchObject({ code: 1, message: expect.stringContaining("mistake") });
-		expect(folder.files()).toEqual({});
-		// The same folder, now with no mistake in the code.
-		expect(await connectOnce(folder, recovery)).toMatchObject({ code: 0, state: "synced" });
-		expect(folder.files()).toEqual(files);
-	});
-
-	it("is refused if the key in it was changed, also when there are no notes yet", async () => {
-		const vault = await newVault();
-		const a = await Folder.paired(vault);
-		const recovery = (await json(["recovery-code", a.path])).recoveryCode as string;
-		const folder = new Folder();
-		folder.write("mine.md", "mine");
-		const answer = await connectOnce(folder, changed(recovery, "key", spoiled(values(recovery).get("key")!)));
-		// Whatever the answer, nothing that the first device cannot read may get into the vault.
-		expect(await json(["sync", a.path])).toMatchObject({ code: 0 });
-		expect(answer).toMatchObject({ code: 1 });
 	});
 });
 

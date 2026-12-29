@@ -11,11 +11,11 @@ flowchart LR
 
 | Folder | What it is |
 |---|---|
-| `src/` | The server: a Worker, and the `FileVault` Durable Object. `protocol.ts` describes the requests |
+| `src/` | The server: a Worker, the `FileVault` Durable Object for each vault, and one `Owner` for the server itself. `pages.ts` has its web pages. `protocol.ts` describes the requests |
 | `engine/` | What the laptop and the phone share, in Rust. `sync.rs` has the main rules, `merge.rs` merges two versions of a file, and `crypt.rs` encrypts |
 | `cli/` | The `syncette` command, in Rust |
 | `android/` | [The Android app](android/README.md): screens in Kotlin in `app/`, and the calls into the engine in `native/` |
-| `tests/` | Tests of the server, and of the real command against the real server, running locally. `tests/bin/systemctl` stands in for systemd. `tests/crypt.ts` is a second implementation of the encryption |
+| `tests/` | Tests of the server, and of the real command against the real server, running locally. `tests/bin/` stands in for systemd. `tests/crypt.ts` is a second implementation of the encryption |
 | `docs/` | How each part works, and what is planned |
 | `site/` | The website, built with [Astro](https://astro.build). It is a separate Worker. To work on it, run `npm install` and `npm run dev` in that folder |
 
@@ -31,6 +31,8 @@ npm run test:client       # the command against the server, about a minute
 cargo test --workspace    # merging, encryption, ignore rules and files
 RANDOM_RUNS=10 npx vitest run random   # three folders where anything happens at any time. Run it after changing how files sync
 ```
+
+To try the server yourself, copy `.dev.vars.example` to `.dev.vars`, set a password in it, and run `npm run dev`.
 
 Files on servers are in [one format](docs/encryption.md#the-format). If you change it, change `tests/crypt.ts` and the docs too, and think about the files that are already stored.
 

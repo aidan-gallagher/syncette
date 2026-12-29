@@ -137,7 +137,7 @@ impl Look {
 			"problems" => "in sync, except for the files below".into(),
 			"offline" => format!("cannot reach the server{since}"),
 			"stopped" => format!("not syncing in the background{since}\n  To start it, run: syncette connect {folder}"),
-			"removed" => "this computer was removed\n  To connect it again, get a link with \"syncette add-device\" on another computer".into(),
+			"removed" => "this computer was removed\n  To connect it again, run \"syncette add-device\" on another computer, and the command that it shows here".into(),
 			"missing" => format!("the folder is gone\n  To stop looking for it, run: syncette disconnect {folder}"),
 			_ => format!("not connected\n  To connect it, run: syncette connect {folder} <address or link>"),
 		};

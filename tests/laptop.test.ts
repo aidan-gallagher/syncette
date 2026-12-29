@@ -5,7 +5,7 @@ import type { AddressInfo, Socket } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, inject, it } from "vitest";
 
-import { cleanUp, Folder, syncette } from "./syncette.ts";
+import { cleanUp, connectFolder, Folder, syncette } from "./syncette.ts";
 import { ask, link, newVault, paths, save, sleep, until } from "./vault.ts";
 
 afterAll(cleanUp);
@@ -180,7 +180,7 @@ describe.concurrent("syncing once", () => {
 		folder.write("a.md", "a");
 		folder.write("large.bin", Buffer.alloc(50_000_001));
 		symlinkSync("/etc/hostname", folder.full("link.md"));
-		const { stdout } = await syncette("connect", folder.path, await link(vault), "--no-background");
+		const stdout = await connectFolder(folder, await link(vault));
 		expect(stdout).toContain("Cannot sync large.bin: it is larger than 50 MB");
 		expect(stdout).toContain("Cannot sync link.md: links do not sync");
 		expect(await paths(vault)).toEqual(["a.md"]);
@@ -296,7 +296,7 @@ describe.concurrent("watching", () => {
 		const vault = await newVault();
 		const folder = new Folder();
 		const address = `http://127.0.0.1:${(router.address() as AddressInfo).port}`;
-		await syncette("connect", folder.path, (await link(vault)).replace(vault.server, address), "--no-background");
+		await connectFolder(folder, (await link(vault)).replace(vault.server, address));
 		folder.watch();
 		await until(() => folder.log.includes("Connected"));
 		await sleep(1000);

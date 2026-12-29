@@ -53,15 +53,15 @@ fun pathOf(chosen: Uri): String? {
 	return File(root, path).takeIf { it.isDirectory }?.path
 }
 
-/** The link in what was pasted or opened. Browsers only pass on links to the app if they do not start with https. */
-fun webLink(pasted: String): String {
-	// The computer shows a whole command, with the link between quote marks.
-	val link = Regex("(https?|syncette)://[^\\s'\"]+").find(pasted)?.value ?: pasted.trim()
-	val rest = link.removePrefix("syncette://")
-	if (rest == link) return rest
+/** The invite in what was scanned, pasted or opened. Browsers only pass on an address to the app if it does not start with https. */
+fun webInvite(pasted: String): String {
+	// People also copy some of the text around it.
+	val invite = Regex("(https?|syncette)://[^\\s'\"]+").find(pasted)?.value ?: pasted.trim()
+	val rest = invite.removePrefix("syncette://")
+	if (rest == invite) return rest
 	val isLocal = Regex("^(localhost|127\\.0\\.0\\.1)[:/]").containsMatchIn(rest)
 	return (if (isLocal) "http://" else "https://") + rest
 }
 
-/** The server that a pasted or opened link leads to. Returns null if it is not a link. */
-fun serverOf(pasted: String): String? = runCatching { URI(webLink(pasted)).host }.getOrNull()
+/** The server that an invite leads to. Returns null if it is not an address. */
+fun serverOf(pasted: String): String? = runCatching { URI(webInvite(pasted)).host }.getOrNull()

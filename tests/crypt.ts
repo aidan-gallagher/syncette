@@ -58,7 +58,7 @@ export function openPath(key: Buffer, sealed: string): string {
 export const prove = (key: Buffer, { id, version, path, hash }: { id: string; version: number; path: string; hash: string | null }) =>
 	mac(derive(key, "proofs"), hash === null ? `${id}:${version}::` : `${id}:${version}:${path}:${hash}`).toString("base64url");
 
-/** Returns the secret for the pairing link, and the locked key for the server. */
+/** Returns the secret for the invite, and the locked key for the server. */
 export function lock(key: Buffer, vault: string): { secret: string; locked: string } {
 	const secret = randomBytes(16);
 	return { secret: secret.toString("base64url"), locked: seal(derive(secret, "invite"), nonceOf(0), key, vault).toString("base64url") };

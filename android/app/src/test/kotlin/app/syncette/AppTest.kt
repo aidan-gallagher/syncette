@@ -97,20 +97,20 @@ class AppTest {
 	}
 
 	@Test
-	fun `turns the button's link into the server's`() {
-		assertEquals("https://notes.example.com/pair#vault=a&code=b", webLink("syncette://notes.example.com/pair#vault=a&code=b"))
-		assertEquals("http://localhost:8787/pair#vault=a", webLink("syncette://localhost:8787/pair#vault=a"))
-		assertEquals("https://notes.example.com/pair#vault=a", webLink(" https://notes.example.com/pair#vault=a\n"))
-		assertEquals("https://localhost.example.com/pair", webLink("syncette://localhost.example.com/pair"))
-		assertEquals("https://notes.example.com/pair#vault=a&code=b", webLink("  syncette connect ~/notes 'https://notes.example.com/pair#vault=a&code=b'"))
-		assertEquals("nonsense", webLink(" nonsense "))
+	fun `reads an invite that was scanned, pasted or opened`() {
+		assertEquals("https://notes.example.com/invite#vault=a&code=b", webInvite("syncette://notes.example.com/invite#vault=a&code=b"))
+		assertEquals("http://localhost:8787/invite#vault=a", webInvite("syncette://localhost:8787/invite#vault=a"))
+		assertEquals("https://notes.example.com/invite#vault=a", webInvite(" https://notes.example.com/invite#vault=a\n"))
+		assertEquals("https://localhost.example.com/invite", webInvite("syncette://localhost.example.com/invite"))
+		assertEquals("https://notes.example.com/invite#vault=a&code=b", webInvite("  paste this invite: 'https://notes.example.com/invite#vault=a&code=b'"))
+		assertEquals("nonsense", webInvite(" nonsense "))
 	}
 
 	@Test
-	fun `says which server a link really leads to`() {
-		assertEquals("notes.example.com", serverOf("syncette connect ~/notes 'https://notes.example.com/pair#vault=a&code=b'"))
-		assertEquals("evil.example.com", serverOf("syncette://notes.example.com@evil.example.com/pair#vault=a"))
-		for (wrong in listOf("", "nonsense", "https://", "https://notes.example.com\\@evil.example.com/pair")) assertEquals(null, serverOf(wrong))
+	fun `says which server an invite really leads to`() {
+		assertEquals("notes.example.com", serverOf("paste this invite: 'https://notes.example.com/invite#vault=a&code=b'"))
+		assertEquals("evil.example.com", serverOf("syncette://notes.example.com@evil.example.com/invite#vault=a"))
+		for (wrong in listOf("", "nonsense", "https://", "https://notes.example.com\\@evil.example.com/invite")) assertEquals(null, serverOf(wrong))
 	}
 
 	@Test

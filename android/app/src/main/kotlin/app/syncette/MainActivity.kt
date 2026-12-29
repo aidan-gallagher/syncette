@@ -28,37 +28,37 @@ data class Choice(val id: String, val name: String)
 
 class MainActivity : ComponentActivity() {
 	private var access by mutableStateOf(Access(files = false, watching = false))
-	/** From the pairing page. */
-	private var link by mutableStateOf("")
+	/** Scanned, pasted, or from the button on the server's page. */
+	private var invite by mutableStateOf("")
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		enableEdgeToEdge()
-		link = savedInstanceState?.getString("link") ?: intent.dataString.orEmpty()
+		invite = savedInstanceState?.getString("invite") ?: intent.dataString.orEmpty()
 		setContent {
 			val status by syncette.sync.status.collectAsState()
 			// Android can put an app to sleep once it is out of sight, and a first sync can take minutes.
 			if (status.isBusy) window.addFlags(FLAG_KEEP_SCREEN_ON) else window.clearFlags(FLAG_KEEP_SCREEN_ON)
-			// A link works only once.
+			// An invite works only once.
 			LaunchedEffect(status.folder) {
-				if (status.folder != null) link = ""
+				if (status.folder != null) invite = ""
 				UnlockedService.update(this@MainActivity)
 			}
 			SyncetteTheme {
-				if (status.folder == null) SetUp(status, access, link, { link = it }, ::openFileAccess, { syncette.sync.pair(it, link, deviceName()) })
-				else Home(status, access, syncette.settings, ::apps, ::choose, syncette.sync::syncNow, ::openAccessibility, ::openAppInfo, syncette.sync::leave)
+				if (status.folder == null) SetUp(status, access, invite, { invite = it }, ::openFileAccess, { syncette.sync.connect(it, invite, deviceName()) })
+				else Home(status, access, syncette.settings, ::apps, ::choose, syncette.sync::syncNow, ::openAccessibility, ::openAppInfo, syncette.sync::invite, syncette.sync::leave)
 			}
 		}
 	}
 
 	override fun onNewIntent(intent: Intent) {
 		super.onNewIntent(intent)
-		intent.dataString?.let { link = it }
+		intent.dataString?.let { invite = it }
 	}
 
 	override fun onSaveInstanceState(outState: Bundle) {
 		super.onSaveInstanceState(outState)
-		outState.putString("link", link)
+		outState.putString("invite", invite)
 	}
 
 	override fun onResume() {

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsStr;
 use std::fs::{self, File, TryLockError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -6,14 +7,14 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::sleep;
 use std::time::Duration;
 
-use url::{Url, form_urlencoded};
+use url::Url;
 
-use crate::crypt::{Crypt, is_secret};
+use crate::crypt::is_secret;
 use crate::folder::Folder;
 use crate::live::Event;
 use crate::report::Report;
 use crate::rules::OWN_FOLDER;
-use crate::server::{self, Access, Device, KeySource, Server};
+use crate::server::{self, Access, Device, Server};
 use crate::state::{Record, State};
 use crate::sync::Syncer;
 use crate::watch::{Look, watch};
@@ -38,36 +39,48 @@ impl Place {
 	}
 }
 
-/// Starts a new vault on a server, and connects a folder to it. Creates the folder if needed.
-pub fn create(place: &Place, server: &str, key: Option<&str>, device: &str) -> Result<()> {
-	let server = server::origin(server)?;
-	connect(place, || server::create(&server, key, device))
+/// What a device got with its invite.
+pub struct Joined {
+	/// Whether the vault is new, with this device as its first.
+	pub is_new: bool,
+	/// Vaults from before they had names have none.
+	pub name: Option<String>,
 }
 
-/// Connects a folder to a vault, with a pairing link from another device, or a recovery link. Creates the folder if needed.
-pub fn pair(place: &Place, link: &str, device: &str) -> Result<()> {
-	let invalid = || Error::Local("This is not a complete pairing link. To get one, run \"syncette add-device\" on a computer that is connected".into());
-	let server = server::origin(link).map_err(|_| invalid())?;
-	let url = Url::parse(link).map_err(|_| invalid())?;
-	let values: Vec<_> = form_urlencoded::parse(url.fragment().unwrap_or_default().as_bytes()).collect();
-	let value = |name: &str| values.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_ref()).ok_or_else(invalid);
-	let (vault, code) = (value("vault")?, value("code")?);
-	if !vault.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-') {
-		return Err(invalid());
+/// What is in an invite.
+enum Invite {
+	/// For a new vault.
+	Start { code: String },
+	/// For one more device in a vault.
+	Join { vault: String, code: String, secret: String },
+}
+
+impl Invite {
+	/// Reads an invite. Returns its server too.
+	fn parse(text: &str) -> Option<(String, Self)> {
+		let server = server::origin(text).ok()?;
+		let url = Url::parse(text).ok()?;
+		let (kind, value) = url.fragment()?.split_once('=')?;
+		if kind == "start" {
+			return (!value.is_empty()).then(|| (server, Self::Start { code: value.into() }));
+		}
+		// The code in the middle has dots of its own.
+		let (vault, rest) = value.split_once('.').filter(|_| kind == "join")?;
+		let (code, secret) = rest.rsplit_once('.')?;
+		let is_id = !vault.is_empty() && vault.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-');
+		// Checked before the invite is used up.
+		(is_id && is_secret(secret)).then(|| (server, Self::Join { vault: vault.into(), code: code.into(), secret: secret.into() }))
 	}
-	// Checked before the link is used up.
-	let key = match value("key") {
-		Ok(key) => KeySource::Key(Crypt::from_text(key).ok_or_else(|| Error::Local("There is a mistake in this recovery code. Copy the whole code again".into()))?),
-		Err(_) => KeySource::Secret(value("secret").ok().filter(|secret| is_secret(secret)).ok_or_else(invalid)?.to_owned()),
-	};
-	connect(place, || server::join(&server, vault, code, key, device))
 }
 
-fn connect(place: &Place, access: impl FnOnce() -> Result<Access>) -> Result<()> {
+/// Connects a folder with an invite, to a new vault or to one that other devices have. Creates the folder if needed.
+pub fn connect(place: &Place, invite: &str, device: &str) -> Result<Joined> {
+	let (server, invite) = Invite::parse(invite.trim()).ok_or(Error::NotAnInvite)?;
 	let folder = &place.folder;
 	fs::create_dir_all(folder).map_err(|error| Error::at(folder, &error))?;
 	// One inside the other would send each file twice, and could never agree.
-	if let Some(outer) = full_path(folder)?.ancestors().skip(1).find(|outer| outer.join(OWN_FOLDER).join("state.db").exists()) {
+	let full = full_path(folder)?;
+	if let Some(outer) = full.ancestors().skip(1).find(|outer| outer.join(OWN_FOLDER).join("state.db").exists()) {
 		return Err(Error::Local(format!("This folder is inside {}, which is connected already", outer.display())));
 	}
 	Folder::open(folder)?;
@@ -76,7 +89,14 @@ fn connect(place: &Place, access: impl FnOnce() -> Result<Access>) -> Result<()>
 	if let Some(old) = state.access()? && !matches!(Server::new(old).devices(), Err(Error::Removed)) {
 		return Err(Error::AlreadyConnected(folder.clone()));
 	}
-	state.set_access(&access()?)
+	let is_new = matches!(invite, Invite::Start { .. });
+	let (access, name) = match invite {
+		// People know a folder by its name, so the vault has that too.
+		Invite::Start { code } => server::create(&server, &code, full.file_name().and_then(OsStr::to_str), device)?,
+		Invite::Join { vault, code, secret } => server::join(&server, &vault, &code, &secret, device)?,
+	};
+	state.set_access(&access)?;
+	Ok(Joined { is_new, name })
 }
 
 fn full_path(folder: &Path) -> Result<PathBuf> {
@@ -167,22 +187,12 @@ impl Connection {
 		Ok(Self(open_state(place)?.1))
 	}
 
-	/// Makes a link that lets one more device join, once, within ten minutes.
+	/// Makes an invite that lets one more device join, once, within ten minutes.
 	pub fn invite(&self) -> Result<String> {
 		let (code, secret) = self.0.invite()?;
-		Ok(self.link("pair", &[("code", &code), ("secret", &secret)]))
-	}
-
-	/// Makes a link that lets a device join at any time, however often. It has the key itself, for when no other device is left.
-	pub fn recovery(&self) -> Result<String> {
-		Ok(self.link("recover", &[("code", &self.0.recovery()?), ("key", &self.0.crypt().text())]))
-	}
-
-	/// Everything secret goes after the #, which browsers never send to the server.
-	fn link(&self, page: &str, values: &[(&str, &str)]) -> String {
 		let Access { server, vault, .. } = self.0.access();
-		let query = form_urlencoded::Serializer::new(String::new()).append_pair("vault", vault).extend_pairs(values).finish();
-		format!("{server}/{page}#{query}")
+		// Everything secret goes after the #, which browsers never send to the server. Nothing in it needs quotes in a shell.
+		Ok(format!("{server}/invite#join={vault}.{code}.{secret}"))
 	}
 
 	pub fn devices(&self) -> Result<Vec<Device>> {
@@ -206,12 +216,6 @@ impl Connection {
 
 	pub fn server(&self) -> &str {
 		&self.0.access().server
-	}
-
-	/// Whether a server's address or a pairing link belongs to this vault.
-	pub fn leads_to(&self, address: &str) -> bool {
-		let vault = Url::parse(address).ok().and_then(|url| form_urlencoded::parse(url.fragment()?.as_bytes()).find(|(key, _)| key == "vault").map(|(_, vault)| vault.into_owned()));
-		server::origin(address).is_ok_and(|server| server == self.server()) && vault.is_none_or(|vault| vault == self.0.access().vault)
 	}
 }
 
@@ -268,5 +272,33 @@ impl Controls {
 	/// Lets `watch` sync once more, and end.
 	pub fn stop(&self) {
 		let _ = self.0.send(Event::Stop);
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn takes_only_complete_invites() {
+		let secret = "AAAAAAAAAAAAAAAAAAAAAA";
+		let join = format!("https://notes.example.com/invite#join=a-1.b.2.c.{secret}");
+		assert!(matches!(Invite::parse(&join), Some((server, Invite::Join { vault, code, .. })) if server == "https://notes.example.com" && vault == "a-1" && code == "b.2.c"));
+		assert!(matches!(Invite::parse("https://notes.example.com/invite#start=b"), Some((_, Invite::Start { code })) if code == "b"));
+		for wrong in [
+			"",
+			"notes",
+			"https://notes.example.com",
+			"https://notes.example.com/invite",
+			"http://notes.example.com/invite#start=b",
+			"https://notes.example.com/invite#start=",
+			"https://notes.example.com/invite#join=a.b",
+			"https://notes.example.com/invite#join=a.b.short",
+			&join.replace("join", "other"),
+			&join.replace("a-1", "../a"),
+			&join.replace("a-1", ""),
+		] {
+			assert!(Invite::parse(wrong).is_none(), "{wrong}");
+		}
 	}
 }

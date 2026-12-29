@@ -1,41 +1,41 @@
 import { MIN_KEY_LENGTH } from "./auth.ts";
-import { homePage, pairPage } from "./pages.ts";
+import type { Auth } from "./auth.ts";
+import { invitePage, lockedPage, newVaultPage, signInPage, vaultsPage } from "./pages.ts";
 import { API, CHECKSUM, MAX_UPLOAD_BYTES } from "./protocol.ts";
 import type { Call } from "./protocol.ts";
 import { serverAuth, theServer } from "./server.ts";
-import { contentKey, deviceName, isHash } from "./vault.ts";
+import { cleanName, contentKey, isHash } from "./vault.ts";
 
 export { Owner } from "./server.ts";
 export { FileVault } from "./vault.ts";
 
-const FIRST_IS_CONNECTED =
-	"The first device is already connected to this server. To add a new device, run \"syncette add-device\" on a connected device";
-
 const NOT_CONNECTED = "This device is not connected to the vault";
+
+const USED = "This invite was already used, or has expired. Get a new one";
+
+/** Browsers only accept a cookie with this name over a secure connection, and never from another site. */
+const COOKIE = "__Host-session";
+
+const deviceName = (name: unknown) => cleanName(name) ?? "Unnamed device";
 
 const refuse = (error: string) => Response.json({ error }, { status: 401 });
 
 export default {
 	async fetch(request, env, ctx) {
 		const { pathname } = new URL(request.url);
-		if (pathname === "/") return homePage(Boolean(env.SERVER_KEY));
-		if (pathname === "/pair") return pairPage();
+		if (pathname === "/invite") return invitePage();
 		if (env.SERVER_KEY && env.SERVER_KEY.length < MIN_KEY_LENGTH) {
 			return Response.json({ error: `The server's key is too short. In Cloudflare, make SERVER_KEY at least ${MIN_KEY_LENGTH} characters` }, { status: 503 });
 		}
 
 		const auth = await serverAuth(env, ctx.exports);
+		if (pathname === "/" || pathname === "/new-vault") return await answerOwner(request, env, ctx, auth);
 		if (pathname === API && request.method === "POST") {
-			const { code, device } = await readJson(request);
-			if (env.SERVER_KEY) {
-				if (!(await auth.isKey(code))) return refuse("That is not this server's key");
-				const vault = crypto.randomUUID();
-				const id = await ctx.exports.FileVault.getByName(vault).addDevice(deviceName(device));
-				return Response.json({ vault, token: await auth.deviceToken(vault, id) });
-			}
-			const first = await theServer(ctx.exports).startFirst(deviceName(device));
-			if (!first) return Response.json({ error: FIRST_IS_CONNECTED }, { status: 409 });
-			return Response.json({ vault: first.vault, token: await auth.deviceToken(first.vault, first.id) });
+			const { code, name, device } = await readJson(request);
+			const invite = await auth.openInvite(code);
+			const started = invite && (await theServer(ctx.exports).start(invite, cleanName(name), deviceName(device)));
+			if (!started) return refuse(USED);
+			return Response.json({ vault: started.vault, name: cleanName(name), token: await auth.deviceToken(started.vault, started.id) });
 		}
 
 		const [vault, action, ...rest] = pathname.slice(API.length + 1).split("/");
@@ -48,14 +48,10 @@ export default {
 
 		if (action === "join" && request.method === "POST") {
 			const { code, device } = await readJson(request);
-			const theVault = ctx.exports.FileVault.getByName(vault);
-			if (await auth.isRecoveryCode(vault, code)) {
-				return Response.json({ vault, token: await auth.deviceToken(vault, await theVault.addDevice(deviceName(device))) });
-			}
-			const invite = await auth.openInvite(vault, code);
-			const joined = invite && (await theVault.join(invite, deviceName(device)));
-			if (!joined) return refuse("This pairing link was already used or has expired. Make a new one on a device that is connected");
-			return Response.json({ vault, token: await auth.deviceToken(vault, joined.id), locked: joined.locked });
+			const invite = await auth.openInvite(code, vault);
+			const joined = invite && (await ctx.exports.FileVault.getByName(vault).join(invite, deviceName(device)));
+			if (!joined) return refuse(USED);
+			return Response.json({ vault, name: joined.name, token: await auth.deviceToken(vault, joined.id), locked: joined.locked });
 		}
 
 		if (action === "call" && request.method === "POST") {
@@ -76,6 +72,32 @@ export default {
 		return new Response("Not found", { status: 404 });
 	},
 } satisfies ExportedHandler<Cloudflare.Env>;
+
+/** The pages on which the server's owner sees the vaults, and starts new ones. */
+async function answerOwner(request: Request, env: Cloudflare.Env, ctx: ExecutionContext, auth: Auth): Promise<Response> {
+	const { origin, pathname } = new URL(request.url);
+	const password = env.ADMIN_PASSWORD?.trim() ?? "";
+	if (!password) return lockedPage();
+	const isPost = request.method === "POST";
+	// Browsers say this themselves, so no other site can press the buttons here.
+	if (isPost && request.headers.get("Sec-Fetch-Site") !== "same-origin") return signInPage("Something went wrong. Try again.", 403);
+
+	if (isPost && pathname === "/") {
+		const { success } = await env.SIGN_INS.limit({ key: request.headers.get("CF-Connecting-IP") ?? "" });
+		if (!success) return signInPage("Too many tries. Wait a minute, and try again.", 429);
+		const form = await request.formData().catch(() => new FormData());
+		if (!(await auth.isPassword(password, String(form.get("password")).trim()))) return signInPage("That is not the password.", 401);
+		const cookie = `${COOKIE}=${await auth.session(password)}; Path=/; Secure; HttpOnly; SameSite=Strict`;
+		return new Response(null, { status: 303, headers: { Location: "/", "Set-Cookie": cookie } });
+	}
+
+	const session = request.headers.get("Cookie")?.match(new RegExp(`(?:^|; )${COOKIE}=([^;]*)`))?.[1] ?? "";
+	if (!(await auth.isSession(password, session))) return signInPage();
+	if (pathname === "/") return vaultsPage(await theServer(ctx.exports).vaults());
+	// Somebody who reloads or reopens this address did not ask for another invite.
+	if (!isPost) return new Response(null, { status: 303, headers: { Location: "/" } });
+	return newVaultPage(`${origin}/invite#start=${(await auth.invite()).code}`);
+}
 
 /** Stores or returns the content of a file. Goes past the vault's Durable Object, which would have to hold all of it in memory. */
 async function answerFile(request: Request, env: Cloudflare.Env, ctx: ExecutionContext, vault: string, hash: string): Promise<Response> {

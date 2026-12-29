@@ -12,11 +12,12 @@ import type { Connection } from "./vault.ts";
 const PROGRAM = "target/debug/syncette";
 execFileSync("cargo", ["build", "--quiet"], { stdio: "inherit" });
 
-/** Has a stand-in for `systemctl` first, and its own settings, so that tests leave this computer's own services alone. */
+/** Has stand-ins for `systemctl` and `loginctl` first, and its own settings, so that tests leave this computer's own services alone. */
 const env = (config: string) => ({ ...process.env, PATH: `${resolve("tests/bin")}:${process.env.PATH}`, XDG_CONFIG_HOME: config });
 const noServices = mkdtempSync(join(tmpdir(), "syncette-config-"));
 
 const run = promisify(execFile);
+
 export const syncette = (...args: string[]) => run(PROGRAM, args, { env: env(noServices) });
 
 /** Runs the program with `--json`, and returns what it printed and the code that it ended with. */
@@ -27,6 +28,10 @@ export async function json(args: string[], { config = noServices, cwd = tmpdir()
 	);
 	return { ...(JSON.parse(stdout) as Record<string, any>), code } as Record<string, any> & { code: number };
 }
+
+/** Connects a folder, and does not sync it in the background. Returns what the program printed. */
+export const connectFolder = async (folder: Folder, invite: string, name = "Folder") =>
+	(await syncette("connect", folder.path, invite, "--name", name, "--no-background")).stdout;
 
 const everyFolder: Folder[] = [];
 
@@ -53,7 +58,7 @@ export class Folder {
 	static async paired(vault: Connection, files: Record<string, string | Buffer> = {}, name = "Folder"): Promise<Folder> {
 		const folder = new Folder();
 		for (const [path, content] of Object.entries(files)) folder.write(path, content);
-		await syncette("connect", folder.path, await link(vault), "--name", name, "--no-background");
+		await connectFolder(folder, await link(vault), name);
 		return folder;
 	}
 

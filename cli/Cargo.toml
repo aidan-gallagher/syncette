@@ -10,7 +10,6 @@ publish.workspace = true
 clap = { version = "4", features = ["derive"] }
 syncette-engine = { path = "../engine" }
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
-rpassword = "7"
 serde = { version = "1", features = ["derive"] }
 # Keeps the fields in the order in which they are written here.
 serde_json = { version = "1", features = ["preserve_order"] }

@@ -1,0 +1,6 @@
+#!/usr/bin/env node
+// Stands in for loginctl in tests, so that they do not change this computer. A file in the test's own settings says that this computer does not allow it.
+import { existsSync } from "node:fs";
+
+if (process.argv.includes("show-user")) console.log("no");
+else if (existsSync(`${process.env.XDG_CONFIG_HOME}/no-linger`)) process.exit(1);
