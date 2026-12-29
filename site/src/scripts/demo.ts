@@ -239,11 +239,18 @@ class Demo {
 		}
 	}
 
+	/** Animates, and waits by our own clock. A pause at the wrong moment can stop the browser from saying that it finished. */
+	private async act(element: HTMLElement, frames: PropertyIndexedKeyframes, options: KeyframeAnimationOptions & { duration: number }) {
+		element.animate(frames, options);
+		await this.wait(options.duration);
+	}
+
 	private pause(isPaused: boolean) {
 		this.isPaused = isPaused;
 		for (const animation of this.root.querySelector(".diagram")!.getAnimations({ subtree: true })) {
-			if (isPaused) animation.pause();
-			else if (animation.playState === "paused") animation.play();
+			// One that has finished would start again.
+			if (isPaused && animation.playState === "running") animation.pause();
+			else if (!isPaused && animation.playState === "paused") animation.play();
 		}
 		this.showControls();
 	}
@@ -370,17 +377,17 @@ class Demo {
 		this.root.querySelector(".diagram")!.append(parcel);
 		if (way === "up") {
 			if (!this.hasMerged) this.say(`${OWNERS[device.name]} encrypts the file before it leaves.`);
-			await parcel.animate({ opacity: [0, 1], scale: [.5, 1] }, { duration: 250, easing: "ease-out" }).finished;
+			await this.act(parcel, { opacity: [0, 1], scale: [.5, 1] }, { duration: 250, easing: "ease-out" });
 			await this.wait(350);
 			await this.scramble(parcel, true);
 		}
-		await parcel.animate({ offsetDistance: [from, to] }, { duration: TRAVEL_MS, easing: "cubic-bezier(.5, 0, .3, 1)", fill: "forwards" }).finished;
+		await this.act(parcel, { offsetDistance: [from, to] }, { duration: TRAVEL_MS, easing: "cubic-bezier(.5, 0, .3, 1)", fill: "forwards" });
 		if (way === "up") {
 			if (this.resets === resets) this.label(this.server, parcel.textContent!.trim());
 		} else {
 			await this.scramble(parcel, false);
 			await this.wait(200);
-			await parcel.animate({ opacity: [1, 0], scale: [1, .5] }, { duration: 200, easing: "ease-in" }).finished;
+			await this.act(parcel, { opacity: [1, 0], scale: [1, .5] }, { duration: 200, easing: "ease-in" });
 		}
 		parcel.remove();
 	}
