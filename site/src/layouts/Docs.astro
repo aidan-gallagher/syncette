@@ -9,7 +9,8 @@ interface Props {
 const { title, description } = Astro.props;
 
 const SECTIONS: { title?: string; pages: { name: string; path: string; logo?: string }[] }[] = [
-	{ pages: [{ name: "Get started", path: "/docs/" }, { name: "Server", path: "/docs/server/", logo: "cloudflare" }] },
+	{ pages: [{ name: "Get started", path: "/docs/" }] },
+	{ title: "Server", pages: [{ name: "Cloudflare", path: "/docs/cloudflare/", logo: "cloudflare" }] },
 	{
 		title: "Devices",
 		pages: [
