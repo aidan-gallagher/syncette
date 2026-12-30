@@ -1,0 +1,29 @@
+---
+import Docs from "../../layouts/Docs.astro";
+---
+
+<Docs title="FAQ" description="Common questions about Syncette.">
+	<div class="questions">
+		<h3>Can I leave some files out?</h3>
+		<p>Yes. List them in a file called <code>.syncetteignore</code> in the folder, with the same rules as <code>.gitignore</code>. That file syncs too, so you only write it once.</p>
+
+		<h3>What if I edit the same file on two devices?</h3>
+		<p>Syncette merges both edits in text files. If you changed the same words, it keeps both versions of them. For files that can’t be merged, such as pictures, you get a second file with “conflict” in its name.</p>
+
+		<h3>What if a device is offline?</h3>
+		<p>Keep working. Your files are on the device, and your edits sync when it’s back online.</p>
+
+		<h3>Can the server read my files?</h3>
+		<p>No. Your devices encrypt files and their names first. The server does see how many files there are, their sizes, when they change, and the names of your vaults and devices.</p>
+
+		<h3>What does it cost?</h3>
+		<p>Syncette is free. <a href="https://developers.cloudflare.com/r2/pricing/">Cloudflare’s storage</a> is free up to 10 GB, then about 2¢ per GB each month.</p>
+	</div>
+</Docs>
+
+<style>
+	.questions { margin-top: 2.5rem; }
+	h3 { margin: 2rem 0 0; font: 700 1.3rem/1.25 var(--title); letter-spacing: -.01em; }
+	p { margin-top: .4rem; color: var(--quiet); }
+	code { color: var(--ink); }
+</style>

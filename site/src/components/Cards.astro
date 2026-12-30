@@ -1,0 +1,27 @@
+---
+import Logo from "./Logo.astro";
+
+interface Props {
+	cards: { name: string; about?: string; logo: string; link: string }[];
+}
+---
+
+<div class="cards">
+	{Astro.props.cards.map(({ name, about, logo, link }) => (
+		<a href={link}>
+			<Logo name={logo} />
+			<span><b>{name}</b>{about && <small>{about}</small>}</span>
+		</a>
+	))}
+</div>
+
+<style>
+	.cards { display: grid; gap: .75rem; margin-top: 1rem; }
+	a { display: flex; align-items: center; gap: 1.1rem; padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 1.1rem; background: var(--panel); color: inherit; text-decoration: none; }
+	a:hover { border-color: var(--faint); }
+	a::after { content: "→" / ""; color: var(--faint); }
+	a :global(svg) { flex: none; width: 2.1rem; }
+	span { flex: 1; }
+	b { display: block; font: 700 1.2rem/1.25 var(--title); }
+	small { color: var(--quiet); font-size: .97rem; }
+</style>

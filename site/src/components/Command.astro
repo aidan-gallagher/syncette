@@ -1,0 +1,35 @@
+---
+/** A command to copy. What people have to fill in stands out: `~/my-folder`, and anything between < and >. */
+interface Props {
+	run: string;
+}
+const parts = Astro.props.run.split(/(~\/my-folder|<[^>]+>)/);
+---
+
+<div class="command">
+	<button type="button">Copy</button>
+	<pre><code>{parts.map((part, n) => (n % 2 ? <mark>{part}</mark> : part))}</code></pre>
+</div>
+
+<style>
+	.command { position: relative; margin: 1rem 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+	pre { margin: 0; padding: 1rem 5rem 1rem 1.1rem; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; line-height: 1.55; }
+	mark { padding: .05em .3em; border-radius: 4px; background: #ff7a1a2e; color: var(--amber); }
+	button { position: absolute; top: .55rem; right: .55rem; padding: .35rem .8rem; border: 0; border-radius: 8px; background: var(--line); font-size: .9rem; font-weight: 600; }
+	button:hover { background: var(--ink); color: #111; }
+</style>
+
+<script>
+	for (const button of document.querySelectorAll<HTMLButtonElement>(".command button")) {
+		button.addEventListener("click", async () => {
+			const text = button.parentElement!.querySelector("code")!;
+			try {
+				await navigator.clipboard.writeText(text.textContent!);
+				button.textContent = "Copied";
+				setTimeout(() => (button.textContent = "Copy"), 2000);
+			} catch {
+				getSelection()!.selectAllChildren(text);
+			}
+		});
+	}
+</script>

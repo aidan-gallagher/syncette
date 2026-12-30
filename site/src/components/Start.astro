@@ -1,23 +1,17 @@
 ---
-const files = import.meta.glob<string>("../logos/*.svg", { query: "?raw", import: "default", eager: true });
-const logo = (name: string) => files[`../logos/${name}.svg`].replace(/<title>.*?<\/title>/, "").replace("<svg", '<svg aria-hidden="true"');
+import Logo from "./Logo.astro";
 
-/** The newest release on GitHub. */
-const DOWNLOADS = "https://github.com/aidan-gallagher/syncette/releases/latest/download";
-
-interface Option { name: string; about?: string; logo: string; label: string; link: string; newTab?: boolean }
+interface Option { name: string; about?: string; logo: string; link: string }
 const SECTIONS: { title: string; options: Option[] }[] = [
 	{
 		title: "Start your server",
-		options: [
-			{ name: "Cloudflare", about: "Runs in your own account. No machine to look after.", logo: logo("cloudflare"), label: "Deploy to Cloudflare", link: "https://deploy.workers.cloudflare.com/?url=https://github.com/aidan-gallagher/syncette", newTab: true },
-		],
+		options: [{ name: "Cloudflare", about: "Runs in your own account. No machine to look after.", logo: "cloudflare", link: "/docs/server/" }],
 	},
 	{
 		title: "Connect your devices",
 		options: [
-			{ name: "Debian / Ubuntu", logo: logo("debian"), label: "Download .deb", link: `${DOWNLOADS}/syncette.deb` },
-			{ name: "Android", logo: logo("android"), label: "Download .apk", link: `${DOWNLOADS}/syncette.apk` },
+			{ name: "Linux", logo: "debian", link: "/docs/linux/" },
+			{ name: "Android", logo: "android", link: "/docs/android/" },
 		],
 	},
 ];
@@ -28,11 +22,11 @@ const SECTIONS: { title: string; options: Option[] }[] = [
 		<section>
 			<h2><span>{n + 1}</span> {title}</h2>
 			<div class="options">
-				{options.map(({ name, about, logo, label, link, newTab }) => (
+				{options.map(({ name, about, logo, link }) => (
 					<div class="card">
-						<div class="logo" set:html={logo} />
+						<div class="logo"><Logo name={logo} /></div>
 						<div class="name"><h3>{name}</h3>{about && <p>{about}</p>}</div>
-						<a class="button" href={link} target={newTab ? "_blank" : undefined} rel="noopener">{label}</a>
+						<a class="button" href={link} aria-label={`Set up ${name}`}>Set up</a>
 					</div>
 				))}
 			</div>
@@ -49,7 +43,6 @@ const SECTIONS: { title: string; options: Option[] }[] = [
 	.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 1rem; }
 	.card { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.25rem; min-height: 6.75rem; padding: 1.25rem 1.5rem; border: 1px solid var(--line); border-radius: 1.25rem; background: var(--panel); }
 	.logo { flex: none; width: 2.6rem; }
-	.logo :global(svg) { fill: currentColor; }
 	.name { flex: 1; min-width: 8rem; }
 	h3 { margin: 0; font: 700 1.25rem/1.25 var(--title); }
 	.name p { margin: .15rem 0 0; color: var(--quiet); font-size: .95rem; }

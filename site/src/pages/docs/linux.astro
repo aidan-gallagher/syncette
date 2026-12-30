@@ -1,0 +1,21 @@
+---
+import Command from "../../components/Command.astro";
+import Docs from "../../layouts/Docs.astro";
+---
+
+<Docs title="Linux" description="Install Syncette on a Linux computer, and connect a folder.">
+	<h2>Install</h2>
+	<p>On Debian or Ubuntu, with an Intel or AMD processor:</p>
+	<Command run={"curl -LO https://github.com/aidan-gallagher/syncette/releases/latest/download/syncette.deb\nsudo apt install ./syncette.deb"} />
+
+	<h2>Get an invite</h2>
+	<dl>
+		<dt>First device</dt><dd>Press <b>New vault</b> on your server’s page.</dd>
+		<dt>From another computer</dt><dd>Run <code>syncette add-device</code>.</dd>
+		<dt>From your phone</dt><dd>Press <b>Add a device</b> in the app.</dd>
+	</dl>
+
+	<h2>Connect</h2>
+	<Command run="syncette connect ~/my-folder <invite>" />
+	<p>The folder now stays in sync in the background. To see how it’s doing, run <code>syncette status</code>.</p>
+</Docs>

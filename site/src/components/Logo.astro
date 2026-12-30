@@ -1,0 +1,9 @@
+---
+interface Props {
+	name: string;
+}
+const files = import.meta.glob<string>("../logos/*.svg", { query: "?raw", import: "default", eager: true });
+const logo = files[`../logos/${Astro.props.name}.svg`].replace(/<title>.*?<\/title>/, "").replace("<svg", '<svg aria-hidden="true" fill="currentColor"');
+---
+
+<Fragment set:html={logo} />

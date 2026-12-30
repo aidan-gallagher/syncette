@@ -133,9 +133,13 @@ const COPY = `
 		};
 	}`;
 
-const INSTALL = `<a href="https://syncette-site.aidangallagher.workers.dev/#start">Install it</a>`;
+/** The website says how to install it. */
+const install = (page: "linux" | "android") => `<a href="https://syncette-site.aidangallagher.workers.dev/docs/${page}/">Install it</a>`;
 
-const COMMAND = `<p class="small">No <code>syncette</code> yet? ${INSTALL} first.</p>`;
+const COMMAND = `<p class="small">No <code>syncette</code> yet? ${install("linux")} first.</p>`;
+
+/** Only the app knows addresses that start with syncette. */
+const OPEN = `.replace(/^https?/, "syncette")`;
 
 /** Without a password, nobody can start a vault. Devices that are connected go on as before. */
 export const lockedPage = () =>
@@ -212,10 +216,15 @@ export const newVaultPage = (invite: string) =>
 		${copies(`syncette connect ~/my-folder ${escape(invite)}`)}
 		${COMMAND}
 	</section>
-	<section class="panel qr">
+	<section class="panel qr" id="scan">
 		<h2>On a phone</h2>
 		<p>Scan this in the Syncette app:</p>
 		${renderSVG(invite, { border: 3 })}
+	</section>
+	<section class="panel" id="phone" hidden>
+		<h2>On this phone</h2>
+		<p><a class="main" id="open">Open the Syncette app</a></p>
+		<p class="small">Nothing happens? ${install("android")} first.</p>
 	</section>
 	<section class="panel">
 		<h2>For somebody else</h2>
@@ -224,7 +233,15 @@ export const newVaultPage = (invite: string) =>
 	</section>
 </div>
 <p><a href="/">Back to the vaults</a></p>
-<script>${COPY}
+<script>
+	// A phone cannot scan its own screen.
+	if (/Android/.test(navigator.userAgent)) {
+		const phone = document.getElementById("phone");
+		document.getElementById("open").href = document.getElementById("invite").textContent${OPEN};
+		document.getElementById("scan").replaceWith(phone);
+		phone.parentElement.prepend(phone);
+		phone.hidden = false;
+	}${COPY}
 </script>`,
 	);
 
@@ -236,7 +253,7 @@ export const invitePage = () =>
 <h1>Your Syncette invite</h1>
 <div class="panel" id="phone" hidden>
 	<a class="main" id="open">Open the Syncette app</a>
-	<p>Nothing happens? ${INSTALL} first.</p>
+	<p>Nothing happens? ${install("android")} first.</p>
 </div>
 <div class="panel" id="computer">
 	<p>Run this, with your own folder:</p>
@@ -251,7 +268,7 @@ export const invitePage = () =>
 		const invite = location.origin + "/invite" + location.hash;
 		document.getElementById("command").textContent = "syncette connect ~/my-folder " + invite;
 		if (/Android/.test(navigator.userAgent)) {
-			document.getElementById("open").href = invite.replace(/^https?/, "syncette");
+			document.getElementById("open").href = invite${OPEN};
 			document.getElementById("phone").hidden = false;
 			document.getElementById("computer").hidden = true;
 		}${COPY}
