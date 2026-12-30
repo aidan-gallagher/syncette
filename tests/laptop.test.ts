@@ -133,6 +133,36 @@ describe.concurrent("syncing once", () => {
 		for (const folder of [a!, b!]) expect(folder.files()).toEqual({ "a.md": "a\nedited\n", "b.md": "b\nedited\n", "d.md": "c\nedited\n" });
 	});
 
+	it.each([
+		["a.md", undefined, {}],
+		["a.png", undefined, {}],
+		// An edit counts for more than a deletion.
+		["a.md", "old, edited\n", { "b.md": "old, edited\n" }],
+		["a.png", "old, edited\n", { "b.png": "old, edited\n" }],
+	])("does not mix up a deleted %s with another one that took its path (edited: %s)", async (name, edit, kept) => {
+		const [a, b] = await shared(2, { [name]: "old\n" });
+		const moved = name.replace("a", "b");
+		a!.delete(name);
+		b!.move(name, moved);
+		await b!.sync();
+		if (edit) b!.write(moved, edit);
+		b!.write(name, "new\n");
+		await syncAll(b!, a!, b!);
+		for (const folder of [a!, b!]) expect(folder.files()).toEqual({ [name]: "new\n", ...kept });
+	});
+
+	it("deletes a file that it moved and deleted, although another one is there now", async () => {
+		const [a, b] = await shared(2, { "a.png": "old" });
+		// As if it had stopped after it noticed the move, and before it told the server.
+		const database = new DatabaseSync(a!.full(".syncette/state.db"));
+		database.exec("UPDATE files SET path = 'b.png'");
+		database.close();
+		a!.delete("a.png");
+		b!.write("b.png", "new");
+		await syncAll(b!, a!, b!);
+		for (const folder of [a!, b!]) expect(folder.files()).toEqual({ "b.png": "new" });
+	});
+
 	it("moves a file aside that is where another one has to go", async () => {
 		const [a, b] = await shared(2, { "a.md": "a" });
 		a!.move("a.md", "b.md");

@@ -69,8 +69,10 @@ struct Plan {
 	trash: Vec<String>,
 	/// Files that another device moved, with their new path.
 	moves: Vec<(String, String)>,
+	/// Files that were deleted here, and that the server still has.
+	delete: Vec<String>,
 	fetch: Vec<FileInfo>,
-	/// Files whose content, path or deletion the server has to know.
+	/// Files whose content or path the server has to know.
 	send: Vec<String>,
 }
 
@@ -162,8 +164,8 @@ impl Syncer {
 			self.find_moves(&disk)?;
 			self.forgive_sudden_loss(&disk, &rules)?;
 		}
-		let Plan { trash, moves, fetch, send } = self.plan(&disk, &rules, only_rules, failed)?;
-		let is_busy = !(trash.is_empty() && moves.is_empty() && fetch.is_empty() && send.is_empty());
+		let Plan { trash, moves, delete, fetch, send } = self.plan(&disk, &rules, only_rules, failed)?;
+		let is_busy = !(trash.is_empty() && moves.is_empty() && delete.is_empty() && fetch.is_empty() && send.is_empty());
 
 		for id in trash {
 			let record = self.state.records()[&id].clone();
@@ -180,6 +182,8 @@ impl Syncer {
 				Err(error) => self.fail(&id, &record.path, error, failed)?,
 			}
 		}
+		// Before any other file can take their paths, here or on the server. It would look like an edit of the deleted one.
+		self.delete(delete, failed)?;
 		for (id, to) in moves {
 			let from = self.state.records()[&id].path.clone();
 			let way = if self.folder.are_same(&from, &to) { Ok(()) } else { self.make_way(&to, &mut disk) };
@@ -384,6 +388,13 @@ impl Syncer {
 					}
 				}
 				(Some(_), None) if !is_edited_here => plan.trash.push(next.id.clone()),
+				(None, Some(_)) if is_edited_there => {
+					// An edit counts for more than a deletion, so it comes back. As a new file, because another one can have its path by now.
+					forgotten.insert(next.id);
+					plan.fetch.push(file.clone());
+					continue;
+				}
+				(None, Some(_)) => plan.delete.push(next.id.clone()),
 				(_, Some(_)) if is_edited_there => plan.fetch.push(file.clone()),
 				_ => plan.send.push(next.id.clone()),
 			}
@@ -597,6 +608,23 @@ impl Syncer {
 		record.map_or(Ok(()), |record| self.state.save(Record { path: to.to_owned(), seen, ..record }))
 	}
 
+	/// Tells the server which files were deleted here.
+	fn delete(&mut self, ids: Vec<String>, failed: &mut HashSet<String>) -> Result<()> {
+		for id in ids {
+			let (path, version) = (self.state.records()[&id].path.clone(), self.remote.as_ref().and_then(|remote| remote.get(&id)).map_or(0, |file| file.version));
+			// It can be back by now. The next round sees to that.
+			if self.folder.stat(&path).is_some() {
+				continue;
+			}
+			self.set(FileInfo { id: id.clone(), path, version, hash: None }, failed)?;
+			// If another device was faster, the next round fetches its version as a new file.
+			if !failed.contains(&id) {
+				self.state.forget(&id)?;
+			}
+		}
+		Ok(())
+	}
+
 	fn send(&mut self, ids: Vec<String>, disk: &Disk, failed: &mut HashSet<String>) -> Result<()> {
 		let (mut moves, mut contents) = (Vec::new(), Vec::new());
 		for id in ids {
@@ -606,8 +634,6 @@ impl Syncer {
 			let change = FileInfo { path: record.path.clone(), version: there.map_or(0, |file| file.version), hash, id };
 			// A file that this round moved or edited itself has to wait for the next one.
 			match (&change.hash, there) {
-				// Deletions go first, so that their paths are free for others.
-				(None, Some(_)) if self.folder.stat(&change.path).is_none() => self.set(change, failed)?,
 				(None, _) => {}
 				(hash, Some(file)) if *hash == file.hash => moves.push(change),
 				_ => contents.push(change),
