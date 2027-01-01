@@ -3,9 +3,22 @@ package app.syncette
 import java.util.Locale
 import kotlin.math.ceil
 
+/** How all folders do, as if they were one. What is wrong in any of them comes first. Nothing without a folder. */
+fun together(folders: List<Status>): Status? {
+	if (folders.size < 2) return folders.firstOrNull()
+	val failures = folders.mapNotNull { it.failure }
+	// This phone can be removed from one vault and not from the others.
+	val failure = (failures.firstOrNull { it.kind != "offline" } ?: failures.firstOrNull())?.let { if (it.kind == "removed") it.copy(kind = "other") else it }
+	val synced = folders.map { it.synced }
+	return Status(
+		"", "", folders.any { it.isBusy }, folders.all { it.isLive },
+		if (null in synced) null else synced.filterNotNull().min(), failure, folders.flatMap { it.problems },
+	)
+}
+
 /** One line that says how things are. */
-fun headline(status: Status, now: Long): String = when {
-	status.folder == null -> "Not connected"
+fun headline(status: Status?, now: Long): String = when {
+	status == null -> "Not connected"
 	status.isBusy -> "Syncing…"
 	status.failure?.kind == "offline" -> "Offline"
 	status.failure?.kind == "removed" -> "This phone was removed"

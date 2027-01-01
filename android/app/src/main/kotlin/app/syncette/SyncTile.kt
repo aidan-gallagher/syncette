@@ -14,7 +14,7 @@ class SyncTile : TileService() {
 
 	override fun onStartListening() {
 		scope?.cancel()
-		scope = CoroutineScope(Dispatchers.Main + Job()).apply { launch { syncette.sync.status.collect(::show) } }
+		scope = CoroutineScope(Dispatchers.Main + Job()).apply { launch { syncette.sync.folders.collect { show(together(it)) } } }
 	}
 
 	override fun onStopListening() {
@@ -23,10 +23,10 @@ class SyncTile : TileService() {
 
 	override fun onClick() = syncette.sync.syncNow()
 
-	private fun show(status: Status) {
+	private fun show(status: Status?) {
 		val tile = qsTile ?: return
 		tile.state = when {
-			status.folder == null -> Tile.STATE_UNAVAILABLE
+			status == null -> Tile.STATE_UNAVAILABLE
 			status.isBusy || status.isLive -> Tile.STATE_ACTIVE
 			else -> Tile.STATE_INACTIVE
 		}

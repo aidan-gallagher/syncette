@@ -71,11 +71,11 @@ import kotlinx.coroutines.withContext
 import kotlin.math.floor
 
 /** Paths without the part that is the same for all. */
-private fun shortPath(path: String) = path.removePrefix(Environment.getExternalStorageDirectory().path + "/")
+fun shortPath(path: String) = path.removePrefix(Environment.getExternalStorageDirectory().path + "/")
 
 @Composable
 fun SetUp(
-	status: Status,
+	connecting: Connecting,
 	access: Access,
 	invite: String,
 	setInvite: (String) -> Unit,
@@ -84,45 +84,56 @@ fun SetUp(
 	logIn: (address: String, password: String) -> Unit,
 	connect: (folder: String) -> Unit,
 	start: (folder: String) -> Unit,
-) = Screen {
+	forgetFailure: () -> Unit,
+	/** Only if the phone has a folder already. */
+	close: (() -> Unit)?,
+) = Screen(top = {
+	if (close == null) return@Screen Name()
+	IconAction(R.drawable.back, "Back", close)
+	Text("Add a folder", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+}) {
+	BackHandler(close != null) { close?.invoke() }
 	var folder by rememberSaveable { mutableStateOf<String?>(null) }
 	var isChoosing by remember { mutableStateOf(false) }
-	Text("Sync files across your devices", Modifier.padding(top = 36.dp, bottom = 20.dp), style = MaterialTheme.typography.displaySmall)
+	if (close == null) Text("Sync files across your devices", Modifier.padding(top = 36.dp, bottom = 20.dp), style = MaterialTheme.typography.displaySmall)
 
-	Step(1, if (access.files) "Syncette can use your files" else "Let Syncette use your files", access.files) {
+	// Later on, that is not news.
+	val first = if (close != null && access.files) 0 else 1
+	if (first == 1) Step(1, if (access.files) "Syncette can use your files" else "Let Syncette use your files", access.files) {
 		if (!access.files) {
 			Small("Syncette only touches the folder that you choose next.")
 			Action("Allow", isMain = true, press = allowFiles)
 		}
 	}
-	Step(2, folder?.let(::shortPath) ?: "Choose your folder", folder != null, { isChoosing = true }.takeIf { folder != null && !status.isBusy }) {
+	Step(first + 1, folder?.let(::shortPath) ?: "Choose your folder", folder != null, { isChoosing = true }.takeIf { folder != null && !connecting.isBusy }) {
 		if (folder == null) {
 			Small("Any folder in the phone's own storage, such as your notes. An Obsidian vault works too, unless Obsidian keeps it in its own private storage.")
 			Action("Choose", isMain = true, access.files) { isChoosing = true }
 		}
 	}
 	val isReady = isInvite(invite)
-	Step(3, if (isReady && startsVault(invite)) "Start your new vault" else "Connect it", isDone = false) {
-		if (!isReady) NewOrInvited(status, invite, setInvite, access.files && folder != null, server, logIn) { start(folder!!) }
+	Step(first + 2, if (isReady && startsVault(invite)) "Start your new vault" else "Connect it", isDone = false) {
+		if (!isReady) NewOrInvited(connecting, invite, setInvite, access.files && folder != null, server, logIn) { start(folder!!) }
 		else {
 			// Any web page can open an invite in this app, so it has to show where the files would go.
-			Small("${folder?.let(::shortPath) ?: "Your folder"} will sync through ${serverOf(invite)}, whenever the phone is unlocked. Files that are already in it are kept.")
-			Action(if (startsVault(invite)) "Start the vault" else "Connect", isMain = true, access.files && folder != null && !status.isBusy) { connect(folder!!) }
-			if (!access.files) Small("First let Syncette use your files, in step 1.") else if (folder == null) Small("First choose your folder, in step 2.")
-			if (!status.isBusy) TextButton({ setInvite("") }, Modifier.fillMaxWidth()) { Text("Use another invite") }
+			Small("${folder?.let(::shortPath) ?: "Your folder"} will sync through ${serverOf(invite)}${if (close == null) ", whenever the phone is unlocked" else ""}. Files that are already in it are kept.")
+			Action(if (startsVault(invite)) "Start the vault" else "Connect", isMain = true, access.files && folder != null && !connecting.isBusy) { connect(folder!!) }
+			if (!access.files) Small("First let Syncette use your files, in step 1.") else if (folder == null) Small("First choose your folder, in step ${first + 1}.")
+			if (!connecting.isBusy) TextButton({ setInvite("") }, Modifier.fillMaxWidth()) { Text("Use another invite") }
 		}
-		if (status.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-		status.failure?.let { Wrong(it.text) }
+		if (connecting.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+		connecting.failure?.let { Wrong(it.text) }
 	}
 	if (isChoosing) FolderDialog({ isChoosing = false }) {
 		folder = it
 		isChoosing = false
+		forgetFailure()
 	}
 }
 
 /** A new vault needs a login on the server. One that exists needs an invite. */
 @Composable
-private fun NewOrInvited(status: Status, invite: String, setInvite: (String) -> Unit, canStart: Boolean, server: ServerStatus, logIn: (String, String) -> Unit, start: () -> Unit) {
+private fun NewOrInvited(connecting: Connecting, invite: String, setInvite: (String) -> Unit, canStart: Boolean, server: ServerStatus, logIn: (String, String) -> Unit, start: () -> Unit) {
 	var isLoggingIn by remember { mutableStateOf(false) }
 	var isPasting by rememberSaveable { mutableStateOf(false) }
 	LaunchedEffect(server.isLoggedIn) {
@@ -131,7 +142,7 @@ private fun NewOrInvited(status: Status, invite: String, setInvite: (String) -> 
 			start()
 		}
 	}
-	Action("Start a new vault", isMain = true, canStart && !status.isBusy) { if (server.isLoggedIn) start() else isLoggingIn = true }
+	Action("Start a new vault", isMain = true, canStart && !connecting.isBusy) { if (server.isLoggedIn) start() else isLoggingIn = true }
 	if (isLoggingIn) AlertDialog(
 		onDismissRequest = { isLoggingIn = false },
 		title = { Text("Log in to your server") },
@@ -141,7 +152,7 @@ private fun NewOrInvited(status: Status, invite: String, setInvite: (String) -> 
 	)
 	// The app reads the code itself, so what is in it never goes through a web page.
 	val scanner = rememberLauncherForActivityResult(ScanContract()) { scanned -> scanned.contents?.let(setInvite) }
-	Action("Scan an invite", isMain = false, !status.isBusy) {
+	Action("Scan an invite", isMain = false, !connecting.isBusy) {
 		scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Point at the code of the invite").setBeepEnabled(false).setOrientationLocked(false))
 	}
 	if (!isPasting && invite.isBlank()) return TextButton({ isPasting = true }, Modifier.fillMaxWidth()) { Text("Or paste an invite") }
@@ -150,7 +161,7 @@ private fun NewOrInvited(status: Status, invite: String, setInvite: (String) -> 
 }
 
 @Composable
-private fun FolderDialog(close: () -> Unit, choose: (String) -> Unit) {
+fun FolderDialog(close: () -> Unit, choose: (String) -> Unit) {
 	var found by remember { mutableStateOf<List<String>?>(null) }
 	var isWrong by remember { mutableStateOf(false) }
 	LaunchedEffect(Unit) { found = withContext(Dispatchers.IO) { findVaults() } }
@@ -179,7 +190,7 @@ private fun FolderDialog(close: () -> Unit, choose: (String) -> Unit) {
 
 @Composable
 fun Home(
-	status: Status,
+	folders: List<Status>,
 	access: Access,
 	settings: Settings,
 	allApps: () -> List<Choice>,
@@ -187,56 +198,63 @@ fun Home(
 	syncNow: () -> Unit,
 	openAccessibility: () -> Unit,
 	openAppInfo: () -> Unit,
-	invite: () -> Result<String>,
-	leave: () -> Unit,
+	invite: (Status) -> Result<String>,
+	leave: (List<Status>) -> Unit,
+	addFolder: () -> Unit,
 ) {
 	var trigger by remember { mutableStateOf(settings.trigger) }
 	var isInSettings by rememberSaveable { mutableStateOf(false) }
 	BackHandler(isInSettings) { isInSettings = false }
-	if (!isInSettings) return Main(status, access, trigger, syncNow, openAccessibility, openAppInfo, invite) { isInSettings = true }
-	SettingsScreen(status, access, settings, allApps, trigger, {
+	if (!isInSettings) return Main(folders, access, trigger, syncNow, openAccessibility, openAppInfo, invite, leave, addFolder) { isInSettings = true }
+	SettingsScreen(folders.any { it.isBusy }, access, settings, allApps, trigger, {
 		trigger = it
 		choose(it)
-	}, openAccessibility, openAppInfo, leave) { isInSettings = false }
+	}, openAccessibility, openAppInfo, { leave(folders) }) { isInSettings = false }
 }
 
 /** How the sync goes, and nothing that was settled before. */
 @Composable
 private fun Main(
-	status: Status,
+	folders: List<Status>,
 	access: Access,
 	trigger: Trigger,
 	syncNow: () -> Unit,
 	openAccessibility: () -> Unit,
 	openAppInfo: () -> Unit,
-	invite: () -> Result<String>,
+	invite: (Status) -> Result<String>,
+	leave: (List<Status>) -> Unit,
+	addFolder: () -> Unit,
 	openSettings: () -> Unit,
-) = Screen(glow(mood(status, access)), {
+) = Screen(glow(mood(together(folders), access)), {
 	Name()
 	NamedAction(R.drawable.settings, "Settings", openSettings)
 }) {
+	val status = together(folders) ?: return@Screen
+	val only = folders.singleOrNull()
 	var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-	LaunchedEffect(status) {
+	LaunchedEffect(folders) {
 		while (true) {
 			now = System.currentTimeMillis()
 			delay(10_000)
 		}
 	}
-	var isInviting by remember { mutableStateOf(false) }
+	var inviting by remember { mutableStateOf<Status?>(null) }
 
 	Column(Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 12.dp), spacedBy(8.dp), CenterHorizontally) {
 		Emblem(mood(status, access), Modifier.padding(bottom = 20.dp))
 		Text(headline(status, now), Modifier.semantics { heading() }, textAlign = TextAlign.Center, style = MaterialTheme.typography.displaySmall)
-		Text(shortPath(status.folder.orEmpty()), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+		if (only != null) Text(shortPath(only.folder), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
 	}
 	// A failure for want of access has nothing to add once there is access again.
-	val trouble = if (!access.files) "Syncette may not use your files any more. Allow it in Android's settings, under All files access." else status.failure?.takeIf { it.kind != NO_ACCESS }?.text
+	val trouble = if (!access.files) "Syncette may not use your files any more. Allow it in Android's settings, under All files access." else status.failure?.takeIf { it.kind == "offline" || (only != null && it.kind != NO_ACCESS) }?.text
 	if (trouble != null) Panel(edge = glow(mood(status, access))) {
 		Text(trouble)
 		if (status.failure != null && status.synced != null) Small("Last synced ${ago(status.synced, now)}. Your edits are safe on this phone until the next sync.")
 	}
 	Action("Sync now", isMain = true, !status.isBusy && access.files, syncNow)
-	Action("Add a device", isMain = false) { isInviting = true }
+	if (only != null) Action("Add a device", isMain = false) { inviting = only }
+	else folders.forEach { folder -> FolderPanel(folder, { inviting = folder }) { leave(listOf(folder)) } }
+	TextButton(addFolder, Modifier.fillMaxWidth()) { Text("Add a folder") }
 
 	// After a change of mind, or if Android turned it off.
 	if (trigger == Trigger.APP && !access.watching) Panel(edge = MaterialTheme.colorScheme.error) {
@@ -244,17 +262,38 @@ private fun Main(
 		TurnOn(openAccessibility, openAppInfo)
 	}
 
-	if (status.problems.isNotEmpty()) {
-		Heading("These files do not sync")
-		Panel(edge = MaterialTheme.colorScheme.error) { status.problems.forEach { Small(it) } }
+	if (status.problems.isNotEmpty()) Heading("These files do not sync")
+	for (folder in folders.filter { it.problems.isNotEmpty() }) Panel(edge = MaterialTheme.colorScheme.error) {
+		if (only == null) Text(nameOf(folder), style = MaterialTheme.typography.titleMedium)
+		folder.problems.forEach { Small(it) }
 	}
 
-	if (isInviting) InviteDialog("Add a device", invite) { isInviting = false }
+	inviting?.let { folder -> InviteDialog(if (only != null) "Add a device" else "Add a device to ${nameOf(folder)}", { invite(folder) }) { inviting = null } }
+}
+
+private fun nameOf(folder: Status) = folder.folder.substringAfterLast('/')
+
+/** One of several folders. */
+@Composable
+private fun FolderPanel(folder: Status, invite: () -> Unit, leave: () -> Unit) {
+	// Without a connection, none of them sync. That is said once, above.
+	val failure = folder.failure?.takeIf { it.kind != "offline" && it.kind != NO_ACCESS }
+	Panel(edge = if (failure != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant) {
+		Row(verticalAlignment = CenterVertically) {
+			Column(Modifier.weight(1f)) {
+				Text(nameOf(folder), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+				Small(shortPath(folder.folder))
+			}
+			// Its vault can no longer be reached from here, so there is nothing to lose.
+			if (failure?.kind == "removed") TextButton(leave) { Text("Remove") } else TextButton(invite) { Text("Add a device") }
+		}
+		failure?.let { Wrong(it.text) }
+	}
 }
 
 @Composable
 private fun SettingsScreen(
-	status: Status,
+	isBusy: Boolean,
 	access: Access,
 	settings: Settings,
 	allApps: () -> List<Choice>,
@@ -278,7 +317,7 @@ private fun SettingsScreen(
 	}
 
 	Heading("This phone")
-	Action("Disconnect this phone", isMain = false, !status.isBusy) { isLeaving = true }
+	Action("Disconnect this phone", isMain = false, !isBusy) { isLeaving = true }
 	if (isLeaving) AskToLeave(null, { isLeaving = false }, leave)
 }
 
@@ -392,8 +431,8 @@ private fun Option(title: String, about: String, isChosen: Boolean, choose: () -
 		}
 	}
 
-private fun mood(status: Status, access: Access) = when {
-	!access.files -> Mood.WRONG
+private fun mood(status: Status?, access: Access) = when {
+	!access.files || status == null -> Mood.WRONG
 	status.isBusy -> Mood.BUSY
 	status.failure?.kind == "offline" -> Mood.RESTING
 	status.failure != null || status.problems.isNotEmpty() -> Mood.WRONG

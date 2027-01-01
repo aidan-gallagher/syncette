@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
 /** What Android lets the app do right now. */
@@ -33,32 +34,41 @@ class MainActivity : ComponentActivity() {
 	/** Scanned, pasted, or from the button on the server's page. */
 	private var invite by mutableStateOf("")
 	private var tab by mutableStateOf(Tab.PHONE)
+	private var isAdding by mutableStateOf(false)
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		SystemBarStyle.dark(TRANSPARENT).let { enableEdgeToEdge(it, it) }
 		invite = savedInstanceState?.getString("invite") ?: intent.dataString.orEmpty()
 		tab = Tab.entries[savedInstanceState?.getInt("tab") ?: 0]
+		isAdding = savedInstanceState?.getBoolean("isAdding") ?: invite.isNotEmpty()
 		setContent {
-			val status by syncette.sync.status.collectAsState()
+			val sync = syncette.sync
+			val folders by sync.folders.collectAsState()
+			val connecting by sync.connecting.collectAsState()
 			val server by syncette.server.status.collectAsState()
 			// Android can put an app to sleep once it is out of sight, and a first sync can take minutes.
-			if (status.isBusy) window.addFlags(FLAG_KEEP_SCREEN_ON) else window.clearFlags(FLAG_KEEP_SCREEN_ON)
-			// An invite works only once.
-			LaunchedEffect(status.folder) {
-				if (status.folder != null) invite = ""
+			if (connecting.isBusy || folders.any { it.isBusy }) window.addFlags(FLAG_KEEP_SCREEN_ON) else window.clearFlags(FLAG_KEEP_SCREEN_ON)
+			val ids = folders.map { it.id }
+			var known by rememberSaveable { mutableStateOf(ids.joinToString()) }
+			LaunchedEffect(ids) {
+				// An invite works only once.
+				if (ids.any { it !in known }) closeSetUp()
+				known = ids.joinToString()
 				UnlockedService.update(this@MainActivity)
 			}
 			SyncetteTheme {
 				Sides(tab, { tab = it }) { side ->
 					when {
-						side == Tab.SERVER -> ServerScreen(syncette.server, server)
-						status.folder == null -> SetUp(
-							status, access, invite, { invite = it }, ::openFileAccess, server, syncette.server::logIn,
-							connect = { folder -> syncette.sync.connect(folder, deviceName()) { Result.success(webInvite(invite)) } },
-							start = { folder -> syncette.sync.connect(folder, deviceName(), syncette.server::newVault) },
+						side == Tab.SERVER -> ServerScreen(syncette.server, server, access, ::openFileAccess, folders, connecting, ::startVault, sync::forgetFailure)
+						folders.isEmpty() || isAdding -> SetUp(
+							connecting, access, invite, { invite = it }, ::openFileAccess, server, syncette.server::logIn,
+							connect = { folder -> webInvite(invite).let { sync.connect(folder, deviceName()) { Result.success(it) } } },
+							start = ::startVault,
+							forgetFailure = sync::forgetFailure,
+							close = ::closeSetUp.takeIf { folders.isNotEmpty() },
 						)
-						else -> Home(status, access, syncette.settings, ::apps, ::choose, syncette.sync::syncNow, ::openAccessibility, ::openAppInfo, syncette.sync::invite, { syncette.sync.leave() })
+						else -> Home(folders, access, syncette.settings, ::apps, ::choose, sync::syncNow, ::openAccessibility, ::openAppInfo, sync::invite, { sync.leave(it.map(Status::id)) }) { isAdding = true }
 					}
 				}
 			}
@@ -69,6 +79,7 @@ class MainActivity : ComponentActivity() {
 		super.onNewIntent(intent)
 		intent.dataString?.let {
 			invite = it
+			isAdding = true
 			tab = Tab.PHONE
 		}
 	}
@@ -77,6 +88,7 @@ class MainActivity : ComponentActivity() {
 		super.onSaveInstanceState(outState)
 		outState.putString("invite", invite)
 		outState.putInt("tab", tab.ordinal)
+		outState.putBoolean("isAdding", isAdding)
 	}
 
 	override fun onResume() {
@@ -84,6 +96,14 @@ class MainActivity : ComponentActivity() {
 		access = Access(Environment.isExternalStorageManager(), isWatching())
 		// The user can stop it in Android's list of active apps.
 		UnlockedService.update(this)
+	}
+
+	private fun startVault(folder: String) = syncette.sync.connect(folder, deviceName(), syncette.server::newVault)
+
+	private fun closeSetUp() {
+		invite = ""
+		isAdding = false
+		syncette.sync.forgetFailure()
 	}
 
 	private fun choose(trigger: Trigger) {

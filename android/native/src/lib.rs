@@ -2,8 +2,9 @@
 
 #![cfg(target_os = "android")]
 
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use jni::errors::ThrowRuntimeExAndDefault;
@@ -14,17 +15,11 @@ use syncette_engine::{Connection, Controls, Error, Look, Owner, Place, Report, V
 
 type JniResult<T> = Result<T, jni::errors::Error>;
 
-/// Steers the `watch` that runs now, if one does.
-static CONTROLS: Mutex<Current> = Mutex::new(Current { controls: None, must_stop: false });
+/// Steers each `watch` that runs now, by where its state is. Without controls, the app wanted to stop before `watch` was ready.
+static WATCHES: Mutex<BTreeMap<String, Option<Controls>>> = Mutex::new(BTreeMap::new());
 
-struct Current {
-	controls: Option<Controls>,
-	/// Set if the app wanted to stop before `watch` was ready.
-	must_stop: bool,
-}
-
-fn current<T>(change: impl FnOnce(&mut Current) -> T) -> T {
-	change(&mut CONTROLS.lock().unwrap_or_else(PoisonError::into_inner))
+fn watches() -> MutexGuard<'static, BTreeMap<String, Option<Controls>>> {
+	WATCHES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The app handles these kinds of errors in different ways.
@@ -219,31 +214,38 @@ pub extern "system" fn Java_app_syncette_Native_watch<'local>(
 ) -> JString<'local> {
 	env.with_env(|env| -> JniResult<_> {
 		let look = Look::Every(Duration::from_millis(look_every_ms.unsigned_abs()));
+		let id = state.try_to_string(env)?;
 		let result = open(env, &folder, &state, &listener)?.and_then(|mut vault| {
-			current(|current| {
-				let controls = vault.controls();
-				if current.must_stop {
-					controls.stop();
-				}
-				current.controls = Some(controls);
-			});
+			let controls = vault.controls();
+			if let Some(None) = watches().insert(id.clone(), Some(controls.clone())) {
+				controls.stop();
+			}
 			vault.watch(look)
 		});
-		current(|current| (current.controls, current.must_stop) = (None, false));
+		watches().remove(&id);
 		answer(env, explain(result))
 	})
 	.resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_syncette_Native_syncNow<'local>(_: EnvUnowned<'local>, _: JClass<'local>) {
-	current(|current| current.controls.as_ref().map(Controls::sync_now));
+pub extern "system" fn Java_app_syncette_Native_syncNow<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>, state: JString<'local>) {
+	env.with_env(|env| -> JniResult<_> {
+		if let Some(Some(controls)) = watches().get(&state.try_to_string(env)?) {
+			controls.sync_now();
+		}
+		Ok(())
+	})
+	.resolve::<ThrowRuntimeExAndDefault>();
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_syncette_Native_stop<'local>(_: EnvUnowned<'local>, _: JClass<'local>) {
-	current(|current| {
-		current.must_stop = current.controls.is_none();
-		current.controls.as_ref().map(Controls::stop)
-	});
+pub extern "system" fn Java_app_syncette_Native_stop<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>, state: JString<'local>) {
+	env.with_env(|env| -> JniResult<_> {
+		if let Some(controls) = watches().entry(state.try_to_string(env)?).or_default() {
+			controls.stop();
+		}
+		Ok(())
+	})
+	.resolve::<ThrowRuntimeExAndDefault>();
 }

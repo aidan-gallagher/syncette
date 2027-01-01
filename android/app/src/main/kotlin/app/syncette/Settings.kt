@@ -4,8 +4,10 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
+import androidx.core.content.edit
 import java.io.File
 import java.net.URI
+import org.json.JSONObject
 
 const val OBSIDIAN = "md.obsidian"
 /** How deep to look for vaults in the phone's storage. */
@@ -15,10 +17,11 @@ private const val DEPTH = 4
 class Settings(context: Context) {
 	private val saved = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-	/** The folder that is connected, if one is. */
-	var folder: String?
-		get() = saved.getString("folder", null)
-		set(value) = saved.edit().putString("folder", value).apply()
+	/** The folders that are connected, each by an ID of its own. */
+	var folders: Map<String, String>
+		get() = JSONObject(saved.getString("folders", null) ?: "{}").let { all -> all.keys().asSequence().associateWith(all::getString) }
+		// Written at once, because a connection that is not listed is thrown away.
+		set(value) = saved.edit(commit = true) { putString("folders", JSONObject(value).toString()) }
 
 	var trigger: Trigger
 		get() = if (saved.getBoolean("unlocked", true)) Trigger.UNLOCK else Trigger.APP
@@ -39,6 +42,12 @@ class Settings(context: Context) {
 fun findVaults(root: File = Environment.getExternalStorageDirectory()): List<String> =
 	root.walkTopDown().maxDepth(DEPTH).onEnter { it == root || (!it.name.startsWith(".") && it.name != "Android") }
 		.filter { it.isDirectory && File(it, ".obsidian").isDirectory }.map { it.path }.toList()
+
+/** Whether one is the other, or is inside it. Then each file would sync twice. Phones do not tell capitals apart. */
+fun overlap(one: String, other: String): Boolean {
+	val (a, b) = listOf(one, other).map { "${File(it).canonicalPath.lowercase()}/" }
+	return a.startsWith(b) || b.startsWith(a)
+}
 
 /** The path of a folder that was chosen in Android's own screen, which names it in another way. Returns null if it has none. */
 fun pathOf(chosen: Uri): String? {

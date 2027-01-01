@@ -60,7 +60,7 @@ class UnlockedService : Service() {
 		fun update(context: Context) {
 			val service = Intent(context, UnlockedService::class.java)
 			val settings = context.syncette.settings
-			if (settings.folder == null || settings.trigger != Trigger.UNLOCK) {
+			if (settings.folders.isEmpty() || settings.trigger != Trigger.UNLOCK) {
 				context.stopService(service)
 				return
 			}

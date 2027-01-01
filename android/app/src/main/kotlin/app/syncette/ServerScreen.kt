@@ -78,7 +78,16 @@ private const val REFRESH_EVERY_MS = 10_000L
 
 /** The same as the server's own page. */
 @Composable
-fun ServerScreen(server: Server, status: ServerStatus) = Screen {
+fun ServerScreen(
+	server: Server,
+	status: ServerStatus,
+	access: Access,
+	allowFiles: () -> Unit,
+	folders: List<Status>,
+	connecting: Connecting,
+	start: (folder: String) -> Unit,
+	forgetFailure: () -> Unit,
+) = Screen {
 	var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 	val lifecycle = LocalLifecycleOwner.current.lifecycle
 	LaunchedEffect(lifecycle) {
@@ -108,10 +117,54 @@ fun ServerScreen(server: Server, status: ServerStatus) = Screen {
 		Small(status.address.substringAfter("://"), Modifier.weight(1f))
 		TextButton({ server.logOut() }) { Text("Log out") }
 	}
-	if (isStarting) InviteDialog("New vault", server::newVault) {
+	if (isStarting) NewVaultDialog(access, allowFiles, folders, connecting, start, forgetFailure, server::newVault) {
 		isStarting = false
+		forgetFailure()
 		server.refresh()
 	}
+}
+
+/** Starts a vault from a folder of this phone, or makes an invite that does so on another device. */
+@Composable
+private fun NewVaultDialog(access: Access, allowFiles: () -> Unit, folders: List<Status>, connecting: Connecting, start: (folder: String) -> Unit, forgetFailure: () -> Unit, invite: () -> Result<String>, close: () -> Unit) {
+	var isElsewhere by remember { mutableStateOf(false) }
+	if (isElsewhere) return InviteDialog("New vault", invite, close)
+	var folder by remember { mutableStateOf<String?>(null) }
+	var isChoosing by remember { mutableStateOf(false) }
+	val before = remember { folders.size }
+	LaunchedEffect(folders.size) { if (folders.size > before) close() }
+	if (isChoosing) return FolderDialog({ isChoosing = false }) {
+		folder = it
+		isChoosing = false
+		forgetFailure()
+	}
+	AlertDialog(
+		onDismissRequest = close,
+		title = { Text("New vault") },
+		text = {
+			Column(verticalArrangement = spacedBy(12.dp)) {
+				val chosen = folder
+				when {
+					!access.files -> {
+						Small("Syncette only touches the folder that you choose next.")
+						Action("Let Syncette use your files", isMain = true, press = allowFiles)
+					}
+					chosen == null -> Action("Choose a folder", isMain = true) { isChoosing = true }
+					else -> {
+						Row(verticalAlignment = CenterVertically) {
+							Text(shortPath(chosen), Modifier.weight(1f), MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+							TextButton({ isChoosing = true }, enabled = !connecting.isBusy) { Text("Change") }
+						}
+						Action("Start the vault", isMain = true, !connecting.isBusy) { start(chosen) }
+					}
+				}
+				if (connecting.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+				connecting.failure?.let { Wrong(it.text) }
+				if (!connecting.isBusy) TextButton({ isElsewhere = true }, Modifier.fillMaxWidth()) { Text("Start it on another device") }
+			}
+		},
+		confirmButton = { TextButton(close) { Text("Cancel") } },
+	)
 }
 
 /** Asks for the server and its password. */

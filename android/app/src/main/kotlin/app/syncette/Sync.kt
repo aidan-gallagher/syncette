@@ -1,29 +1,24 @@
 package app.syncette
 
 import android.content.Context
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
+import androidx.core.content.edit
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** Android does not reliably say when another app saves a file, so the engine looks this often while it is connected. */
-private const val LOOK_EVERY_MS = 3000L
-/** Obsidian saves within about two seconds after you leave it. */
-private const val FINISH_AFTER_MS = 3000L
-/** The phone may sleep after this, even if the last sync still runs. */
-private const val MAX_AWAKE_MS = 60_000L
+/** What one folder of this phone is connected to, by the IDs that the server has for it. */
+data class Here(val server: String, val vault: String, val device: String, val folder: String)
 
-/** What this phone is connected to, by the IDs that the server has for it. */
-data class Here(val server: String, val vault: String, val device: String)
-
+/** How a folder does. */
 data class Status(
-	val folder: String? = null,
+	val id: String,
+	val folder: String,
 	val isBusy: Boolean = false,
 	val isLive: Boolean = false,
 	/** When everything was last in sync. */
@@ -33,137 +28,111 @@ data class Status(
 	val problems: List<String> = emptyList(),
 )
 
-/** Runs the engine, once at a time, and says how it goes. Call it on the main thread. */
-class Sync(context: Context, private val settings: Settings) : Listener {
-	private val state = File(context.filesDir, "state")
+/** How it goes with a folder that is not connected yet. */
+data class Connecting(val isBusy: Boolean = false, val failure: Failure? = null)
+
+/** The folders of this phone, which all sync at the same times. Call it on the main thread. */
+class Sync(private val context: Context, private val settings: Settings) {
+	private val states = File(context.filesDir, "state")
 	private val saved = context.getSharedPreferences("status", Context.MODE_PRIVATE)
 	private val worker = Executors.newSingleThreadExecutor()
 	private val main = Handler(Looper.getMainLooper())
-	private val awake = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "syncette:sync").apply { setReferenceCounted(false) }
-	private val connection = Connection(settings.trigger, ::connect, Native::stop)
-	private val finish = Runnable { connection.finish() }
+	/** Whether files should sync by themselves now. */
+	private var isOpen = false
 
-	private val mutableStatus = MutableStateFlow(Status(settings.folder, synced = saved.getLong("synced", 0).takeIf { it > 0 }))
-	val status: StateFlow<Status> = mutableStatus.asStateFlow()
+	private val mutableFolders = MutableStateFlow(settings.folders.map { (id, path) -> Status(id, path, synced = saved.getLong(id, 0).takeIf { it > 0 }) })
+	val folders: StateFlow<List<Status>> = mutableFolders.asStateFlow()
+	private val running = settings.folders.mapValues { (id, path) -> open(id, path) }.toMutableMap()
+
+	private val mutableConnecting = MutableStateFlow(Connecting())
+	val connecting: StateFlow<Connecting> = mutableConnecting.asStateFlow()
+
+	init {
+		// What is left if Android ended the app while it connected a folder, or left a vault.
+		val known = running.keys.toSet()
+		worker.execute { states.listFiles()?.filter { it.name !in known }?.forEach(File::deleteRecursively) }
+	}
+
+	private fun stateOf(id: String) = File(states, id)
+
+	private fun open(id: String, path: String) = Folder(context, path, stateOf(id), settings.trigger, { time -> saved.edit { putLong(id, time) } }) { change ->
+		mutableFolders.update { all -> all.map { if (it.id == id) change(it) else it } }
+	}
 
 	/** One of the chosen apps came to the front, or the phone was unlocked. */
 	fun opened(by: Trigger) {
-		if (settings.folder == null || !connection.opened(by)) return
-		main.removeCallbacks(finish)
-		awake.release()
+		if (by == settings.trigger) isOpen = true
+		running.values.forEach { it.opened(by) }
 	}
 
 	/** None of the apps is in front any more, or the screen is off. */
 	fun closed(by: Trigger) {
-		if (connection.closed(by)) finishSoon()
+		if (by == settings.trigger) isOpen = false
+		running.values.forEach { it.closed(by) }
 	}
 
 	/** Disconnects, unless the new trigger wants to stay connected. */
 	fun choose(trigger: Trigger) {
-		if (trigger == connection.trigger) return
+		if (trigger == settings.trigger) return
 		settings.trigger = trigger
-		connection.trigger = trigger
-		finishSoon()
+		isOpen = false
+		running.values.forEach { it.choose(trigger) }
 	}
 
-	private fun finishSoon() {
-		if (!connection.isRunning) return
-		// Otherwise the phone could fall asleep before the last edits are sent.
-		awake.acquire(MAX_AWAKE_MS)
-		main.removeCallbacks(finish)
-		main.postDelayed(finish, FINISH_AFTER_MS)
-	}
+	fun syncNow() = running.values.forEach { it.syncNow() }
 
-	fun syncNow() {
-		if (connection.isRunning) return Native.syncNow()
-		val folder = settings.folder ?: return
-		if (mutableStatus.value.isBusy) return
-		awake.acquire(MAX_AWAKE_MS)
-		run({ ifAllowed { Native.sync(folder, state.path, this) } }) { failure ->
-			if (failure == null) finished()
-			if (!connection.isRunning) awake.release()
+	/** Connects one more folder to a vault, and syncs it for the first time. */
+	fun connect(path: String, device: String, invite: () -> Result<String>) {
+		if (connecting.value.isBusy) return
+		folders.value.find { overlap(it.folder, path) }?.let {
+			mutableConnecting.value = Connecting(failure = Failure("other", "This overlaps with ${shortPath(it.folder)}, which syncs already."))
+			return
+		}
+		mutableConnecting.value = Connecting(isBusy = true)
+		val id = UUID.randomUUID().toString()
+		worker.execute {
+			val failure = invite().fold({ Failure.of(Native.connect(path, stateOf(id).path, it, device)) }, ::failureOf)
+			if (failure != null) stateOf(id).deleteRecursively()
+			main.post {
+				mutableConnecting.value = Connecting(failure = failure)
+				if (failure == null) add(id, path)
+			}
 		}
 	}
 
-	/** Connects a folder to a vault, and syncs it for the first time. */
-	fun connect(folder: String, device: String, invite: () -> Result<String>) = run({
-		invite().fold({ Native.connect(folder, state.path, it, device) }) { problem -> failureOf(problem).let { "${it.kind}\t${it.text}" } }
-	}) { failure ->
-		// A state without access is of no use, and would be in the way of the next try.
-		if (failure != null) return@run
-		settings.folder = folder
-		mutableStatus.update { it.copy(folder = folder) }
-		syncNow()
+	private fun add(id: String, path: String) {
+		settings.folders += id to path
+		mutableFolders.update { it + Status(id, path) }
+		val folder = open(id, path)
+		running[id] = folder
+		if (isOpen) folder.opened(settings.trigger) else folder.syncNow()
 	}
+
+	/** What went wrong is no longer of interest. */
+	fun forgetFailure() = mutableConnecting.update { it.copy(failure = null) }
 
 	/** Makes an invite for one more device. Takes a moment, and works while the engine syncs. */
-	fun invite(): Result<String> = answered(Native.invite(settings.folder.orEmpty(), state.path))
+	fun invite(folder: Status): Result<String> = answered(Native.invite(folder.folder, stateOf(folder.id).path))
 
-	/** Nothing if no folder is connected. Not for the main thread. */
-	fun here(): Here? {
-		val folder = settings.folder ?: return null
-		val (server, vault, device) = answered(Native.here(folder, state.path)).getOrNull()?.split('\t') ?: return null
-		return Here(server, vault, device)
+	/** Not for the main thread. */
+	fun here(): List<Here> = folders.value.mapNotNull {
+		val (server, vault, device) = answered(Native.here(it.folder, stateOf(it.id).path)).getOrNull()?.split('\t') ?: return@mapNotNull null
+		Here(server, vault, device, it.id)
 	}
 
-	/** Forgets the vault. The files stay on the phone. */
-	fun leave(then: () -> Unit = {}) {
-		val folder = settings.folder ?: return then()
-		connection.closed(connection.trigger)
-		connection.finish()
-		// What a new set-up says it does.
-		settings.trigger = Trigger.UNLOCK
-		connection.trigger = Trigger.UNLOCK
-		settings.folder = null
-		saved.edit().clear().apply()
-		worker.execute {
-			// The list of devices is not worth waiting for a connection.
-			Native.leave(folder, state.path)
-			state.deleteRecursively()
-			main.post {
-				mutableStatus.value = Status()
-				then()
-			}
+	/** Forgets the vaults of these folders. The files stay on the phone. Calls `then` after each. */
+	fun leave(ids: List<String>, then: () -> Unit = {}) {
+		val leaving = ids.mapNotNull { id -> running.remove(id)?.let { id to it } }
+		settings.folders -= ids
+		if (running.isEmpty()) {
+			isOpen = false
+			// What a new set-up says it does.
+			settings.trigger = Trigger.UNLOCK
 		}
-	}
-
-	private fun connect() {
-		val folder = settings.folder ?: return connection.ended(false)
-		run({ ifAllowed { Native.watch(folder, state.path, LOOK_EVERY_MS, this) } }) { failure ->
-			mutableStatus.update { it.copy(isLive = false) }
-			awake.release()
-			connection.ended(failure == null || failure.kind == "offline")
-		}
-	}
-
-	/** Does something in the background. `then` runs on the main thread, with what went wrong. */
-	private fun run(work: () -> String?, then: (Failure?) -> Unit) {
-		mutableStatus.update { it.copy(isBusy = true, failure = null, problems = emptyList()) }
-		worker.execute {
-			val failure = Failure.of(work())
-			mutableStatus.value.synced?.let { saved.edit().putLong("synced", it).apply() }
-			main.post {
-				mutableStatus.update { it.copy(isBusy = false, failure = failure) }
-				then(failure)
-			}
-		}
-	}
-
-	/**
-	 * Without the permission, Android can hide files instead of refusing them, and the engine would take them for deleted.
-	 * Android ends the app when the permission is taken away, so it is enough to ask before each sync.
-	 */
-	private fun ifAllowed(work: () -> String?): String? = if (Environment.isExternalStorageManager()) work() else "$NO_ACCESS\tSyncette may not use your files"
-
-	private fun finished() = mutableStatus.update { it.copy(isBusy = false, failure = null, synced = System.currentTimeMillis()) }
-
-	override fun onReport(kind: String, text: String) {
-		when (kind) {
-			"connected" -> mutableStatus.update { it.copy(isLive = true, failure = null) }
-			"disconnected" -> mutableStatus.update { it.copy(isLive = false, isBusy = false, failure = Failure("offline", text)) }
-			"finished" -> finished()
-			"unfinished" -> mutableStatus.update { it.copy(isBusy = false) }
-			"problem" -> mutableStatus.update { it.copy(problems = it.problems + text) }
+		for ((id, folder) in leaving) folder.leave {
+			saved.edit { remove(id) }
+			mutableFolders.update { all -> all.filter { it.id != id } }
+			then()
 		}
 	}
 }

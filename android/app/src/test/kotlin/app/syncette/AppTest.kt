@@ -128,12 +128,32 @@ class AppTest {
 
 	@Test
 	fun `says how things are`() {
-		val status = Status("notes", synced = 0)
+		val status = Status("1", "notes", synced = 0)
 		assertEquals("Synced 5 min ago", headline(status, 5 * 60_000))
 		assertEquals("Syncing…", headline(status.copy(isBusy = true, failure = Failure("offline", "")), 0))
 		assertEquals("Offline", headline(status.copy(failure = Failure.of("offline\tNo network")), 0))
 		assertEquals("Not allowed to use your files", headline(status.copy(failure = Failure(NO_ACCESS, "")), 0))
-		assertEquals("Not connected", headline(Status(), 0))
+		assertEquals("Not connected", headline(together(emptyList()), 0))
+	}
+
+	@Test
+	fun `says how several folders are, and the worst comes first`() {
+		val good = Status("1", "notes", isLive = true, synced = 60_000)
+		val say = { other: Status -> headline(together(listOf(good, other)), 5 * 60_000) }
+		assertEquals("In sync", say(good))
+		assertEquals("Synced 5 min ago", say(good.copy(isLive = false, synced = 0)))
+		assertEquals("Not synced yet", say(good.copy(isLive = false, synced = null)))
+		assertEquals("Syncing…", say(good.copy(isBusy = true)))
+		assertEquals("Some files cannot sync", say(good.copy(problems = listOf("a"))))
+		assertEquals("Offline", say(good.copy(failure = Failure("offline", ""))))
+		assertEquals("Something is wrong", say(good.copy(failure = Failure("removed", ""))))
+		assertEquals("This phone was removed", headline(together(listOf(good.copy(failure = Failure("removed", "")))), 0))
+	}
+
+	@Test
+	fun `knows when folders overlap`() {
+		for (other in listOf("/a/Notes", "/a/notes/", "/a", "/a/Notes/b", "/a/x/../Notes")) assertEquals(true, overlap("/a/Notes", other))
+		for (other in listOf("/a/Notes 2", "/a/b", "/b/Notes")) assertEquals(false, overlap("/a/Notes", other))
 	}
 
 	@Test

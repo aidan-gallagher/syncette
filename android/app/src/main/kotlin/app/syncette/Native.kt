@@ -45,9 +45,10 @@ object Native {
 	/** Returns after `stop`, once the last changes are sent. */
 	external fun watch(folder: String, state: String, lookEveryMs: Long, listener: Listener): String?
 
-	external fun syncNow()
+	/** Asks the `watch` with this state. Folders are watched at the same time. */
+	external fun syncNow(state: String)
 
-	external fun stop()
+	external fun stop(state: String)
 }
 
 /** The kind of failure when Android does not let the app use the files. */

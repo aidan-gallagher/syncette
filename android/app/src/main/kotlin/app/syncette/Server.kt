@@ -28,8 +28,11 @@ data class Device(
 	val isStuck: Boolean = false,
 	val synced: Long? = null,
 	val seen: Long? = null,
-	val isThis: Boolean = false,
-)
+	/** Which folder of this phone it is, if it is this phone. */
+	val folder: String? = null,
+) {
+	val isThis get() = folder != null
+}
 
 data class VaultInfo(val id: String, val name: String, val devices: List<Device>, val bytes: Long)
 
@@ -82,7 +85,7 @@ class Server(context: Context, private val sync: Sync) {
 		worker.execute {
 			val here = sync.here()
 			if (login == null) {
-				main.post { mutableStatus.update { if (it.address.isEmpty() && here != null) it.copy(address = here.server) else it } }
+				main.post { mutableStatus.update { if (it.address.isEmpty() && here.isNotEmpty()) it.copy(address = here.first().server) else it } }
 				return@execute
 			}
 			val answer = answered(Native.vaults(login.server, login.token)).map { vaultsIn(it, here) }
@@ -102,11 +105,14 @@ class Server(context: Context, private val sync: Sync) {
 	}
 
 	fun disconnect(vault: VaultInfo, device: Device) {
-		if (device.isThis) sync.leave(::refresh) else change { Native.disconnect(it.server, it.token, vault.id, device.id) }
+		if (device.folder != null) sync.leave(listOf(device.folder), ::refresh) else change { Native.disconnect(it.server, it.token, vault.id, device.id) }
 	}
 
 	/** This phone then has nothing to sync with, so it forgets the vault too. */
-	fun delete(vault: VaultInfo) = change({ if (vault.devices.any(Device::isThis)) sync.leave(::refresh) else refresh() }) { Native.delete(it.server, it.token, vault.id) }
+	fun delete(vault: VaultInfo) = change({
+		sync.leave(vault.devices.mapNotNull { it.folder }, ::refresh)
+		refresh()
+	}) { Native.delete(it.server, it.token, vault.id) }
 
 	private fun change(then: () -> Unit = ::refresh, work: (Login) -> String?) {
 		val login = login ?: return
@@ -125,12 +131,12 @@ class Server(context: Context, private val sync: Sync) {
 
 private val LoggedOut = Failure("logged_out", "The server's password changed. Log in again.")
 
-private fun vaultsIn(json: String, here: Here?): List<VaultInfo> = JSONArray(json).objects().map { vault ->
+private fun vaultsIn(json: String, here: List<Here>): List<VaultInfo> = JSONArray(json).objects().map { vault ->
 	val devices = vault.getJSONArray("devices").objects().map {
 		Device(
 			it.getString("id"), it.getString("name"), it.text("kind"), it.getBoolean("online"),
 			if (it.isNull("complete")) null else it.getBoolean("complete"), it.getBoolean("stuck"), it.time("synced"), it.time("seen"),
-			isThis = here?.vault == vault.getString("id") && here?.device == it.getString("id"),
+			folder = here.find { here -> here.vault == vault.getString("id") && here.device == it.getString("id") }?.folder,
 		)
 	}
 	VaultInfo(vault.getString("id"), vault.text("name") ?: "Unnamed vault", devices, vault.getLong("bytes"))
