@@ -56,8 +56,8 @@ describe("a server of its own", () => {
 		await upload(notes, "x".repeat(1_500_000));
 		await newVault(origin);
 		const text = await page();
-		expect(text).toContain('<h2>&#60;b&#62;notes&#60;/b&#62;</h2><p class="small">2 devices</p></div><span class="size">1.5 MB</span>');
-		expect(text).toContain('<h2>Unnamed vault</h2><p class="small">1 device</p></div><span class="size">0 KB</span>');
+		expect(text).toContain('<h2>&#60;b&#62;notes&#60;/b&#62;</h2><span class="size"><small>Vault size</small>1.5 MB</span>');
+		expect(text).toContain('<h2>Unnamed vault</h2><span class="size"><small>Vault size</small>0 KB</span>');
 		expect(text).toContain("<b>Tom &#38; Jerry&#39;s phone</b>");
 		expect(text).not.toContain("<b>notes");
 	});
@@ -78,7 +78,7 @@ describe("a server of its own", () => {
 		expect(await status()).toEqual(["Not synced yet"]);
 		const { file } = await save(laptop, "a.md", "a");
 		expect(await status()).toEqual(["Last seen just now"]);
-		await ask(laptop, "synced", { total: 1, stuck: false });
+		await ask(laptop, "synced", { total: 1, stuck: false, kind: "laptop" });
 		expect(await status()).toEqual(["Last synced just now"]);
 
 		const socket = new WebSocket(`${origin.replace("http", "ws")}${API}/${laptop.vault}/live`, { headers: { Authorization: `Bearer ${laptop.token}` } });
@@ -86,13 +86,13 @@ describe("a server of its own", () => {
 		expect(await status()).toEqual(["Fully synced"]);
 		await save(laptop, "a.md", "b", file!);
 		expect(await status()).toEqual(["Syncing"]);
-		await ask(laptop, "synced", { total: 2, stuck: false });
+		await ask(laptop, "synced", { total: 2, stuck: false, kind: "laptop" });
 		expect(await status()).toEqual(["Fully synced"]);
-		await ask(laptop, "synced", { total: null, stuck: false });
+		await ask(laptop, "synced", { total: null, stuck: false, kind: "laptop" });
 		expect(await status()).toEqual(["Syncing"]);
-		await ask(laptop, "synced", { total: null, stuck: true });
+		await ask(laptop, "synced", { total: null, stuck: true, kind: "laptop" });
 		expect(await status()).toEqual(["Some files can’t sync"]);
-		await expect(ask(laptop, "synced", { total: -1, stuck: false })).rejects.toThrow("Invalid");
+		await expect(ask(laptop, "synced", { total: -1, stuck: false, kind: "laptop" })).rejects.toThrow("Invalid");
 		socket.close();
 	});
 

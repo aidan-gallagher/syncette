@@ -3,6 +3,7 @@
 mod crypt;
 mod error;
 mod folder;
+mod kind;
 mod live;
 mod merge;
 mod report;

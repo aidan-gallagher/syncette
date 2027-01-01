@@ -2,6 +2,7 @@ import textFont from "@fontsource-variable/atkinson-hyperlegible-next/files/atki
 import titleFont from "@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2?inline";
 import { renderSVG } from "uqr";
 
+import type { Kind } from "./protocol.ts";
 import type { DeviceSummary, VaultSummary } from "./vault.ts";
 
 /** Devices choose their own names, and those can have any character. */
@@ -9,6 +10,16 @@ const escape = (text: string) => text.replace(/[&<>"']/g, (letter) => `&#${lette
 
 /** The logo, an S made of two matching pieces. site/public/logo.svg is the same drawing. */
 const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="36" height="36" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#111"/><g transform="translate(6.4 6.4) scale(.8)" fill="none" stroke-width="10"><path stroke="#ff7a1a" d="M45 17.5C42.5 11.5 37.5 9 32 9C24.5 9 19 13.5 19 20C19 27.24 24.73 29.57 30.27 31.42"/><path stroke="#ffb566" d="M33.73 32.58C39.27 34.43 45 36.76 45 44C45 50.5 39.5 55 32 55C26.5 55 21.5 52.5 19 46.5"/><circle cx="45" cy="17.5" r="5" fill="#ff7a1a" stroke="none"/><circle cx="19" cy="46.5" r="5" fill="#ffb566" stroke="none"/></g></svg>`;
+
+/** A device is drawn in 104 by 64, and stands on the bottom. */
+const shape = (drawing: string) => `<svg viewBox="0 0 104 64" fill="#1e1e1e" stroke="#6b6058" stroke-width="2" aria-hidden="true">${drawing}</svg>`;
+const unit = (y: number) => `<rect x="18" y="${y}" width="68" height="17" rx="4" fill="#26211d"/><g stroke="none"><circle cx="28" cy="${y + 8.5}" r="2.5" fill="#58d68d"/><circle cx="37" cy="${y + 8.5}" r="2.5" fill="#ff7a1a"/></g>`;
+const SHAPES: Record<Kind, string> = {
+	phone: shape(`<rect x="35" y="1" width="34" height="62" rx="8"/><path d="M47 7h10" stroke-linecap="round"/>`),
+	laptop: shape(`<rect x="11" y="5" width="82" height="52" rx="6"/><path d="M1 57h102l-5 6H6z" fill="#6b6058" stroke="none"/>`),
+	desktop: shape(`<rect x="12" y="1" width="80" height="49" rx="5"/><path d="M52 50v11M36 62h32" stroke-width="4" stroke-linecap="round"/>`),
+	server: shape([4, 25, 46].map(unit).join("")),
+};
 
 /** On the website too, orange with a lock is what an encrypted file looks like. */
 const LOCK = `<svg class="lock" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7.500V5a3 3 0 0 1 6 0v2.500" fill="none" stroke="currentColor" stroke-width="1.800"/><rect x="3" y="7" width="10" height="7" rx="1.500" fill="currentColor"/></svg>`;
@@ -60,23 +71,29 @@ const STYLE = `
 	input:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 3px #ff7a1a40; }
 
 	.top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1.5rem; }
-	.vaults { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); gap: 1rem; margin: 2.5rem 0 1.5rem; padding: 0; list-style: none; }
-	.vault { display: flex; align-items: center; gap: 1rem; }
-	.vault div { flex: 1; min-width: 0; }
-	.vault p { margin: 0; }
-	.lock { flex: none; width: 3rem; padding: .85rem; border-radius: .8rem; background: var(--orange); color: #111; box-shadow: 0 0 1.75rem #ff7a1a59; }
-	.size { align-self: start; font: 700 1.35rem/1.25 var(--title); letter-spacing: -.02em; white-space: nowrap; }
-	.devices { margin: 1.25rem 0 0; padding: 0; list-style: none; }
-	.devices li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; padding: .6rem 0; border-top: 1px solid var(--line); }
-	.devices li:last-child { padding-bottom: 0; }
-	.devices b { font-weight: 600; overflow-wrap: anywhere; }
-	.status { display: flex; align-items: center; gap: .5rem; color: var(--quiet); font-size: .95rem; }
-	.status::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: #7f766e; }
-	.good { color: var(--ink); }
-	.good::before { background: #58d68d; box-shadow: 0 0 .5rem #58d68d; }
-	.busy::before { background: var(--orange); box-shadow: 0 0 .5rem var(--orange); }
+	.vaults { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1rem; margin: 2.5rem 0 0; padding: 0; list-style: none; }
+	.vault { position: relative; isolation: isolate; overflow: hidden; }
+	.vault::before { content: ""; position: absolute; inset: -6rem 0 auto; z-index: -1; height: 17rem; background: radial-gradient(closest-side, #ff7a1a4d, transparent); }
+	/* With more devices, the picture needs the whole width. */
+	.wide { grid-column: 1 / -1; }
+	.sealed { display: flex; align-items: center; gap: .7rem; width: min(100%, 19rem); margin: 0 auto; padding: .6rem 1rem; border-radius: 14px; background: var(--orange); color: #111; box-shadow: 0 0 2rem #ff7a1a59; }
+	.sealed svg { flex: none; width: 1.25rem; }
+	.sealed h2 { flex: 1; min-width: 0; }
+	.size { font-weight: 650; line-height: 1.2; text-align: right; white-space: nowrap; }
+	.size small { display: block; font-size: .78rem; font-weight: 400; }
+	.picture { overflow-x: auto; }
+	.fits { min-width: calc(var(--count) * 6rem); max-width: calc(var(--count) * 15rem); margin: 0 auto; }
+	.lines { width: 100%; height: 4rem; }
+	.lines path { fill: none; stroke: #c9621c; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 1 8; vector-effect: non-scaling-stroke; }
+	.lines .online { stroke: var(--orange); stroke-dasharray: none; }
+	.devices { display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; text-align: center; }
+	.devices li { padding: 0 .3rem; }
+	.devices svg { height: 4rem; margin: 0 auto .5rem; }
+	.devices b { display: block; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+	.status { display: block; margin-top: .15rem; color: var(--quiet); font-size: .9rem; line-height: 1.35; }
+	.good { color: #8eeab3; }
+	.busy { color: var(--amber); }
 	.stuck { color: var(--warning); }
-	.stuck::before { background: var(--warning); }
 
 	.ways { display: grid; gap: 1rem; margin: 2.5rem 0 1.5rem; }
 	.ways > * { min-width: 0; }
@@ -190,18 +207,25 @@ ${button}
 </div>`,
 		);
 	}
-	const rows = vaults.map(
-		({ name, devices, bytes }) => `<li class="panel">
-	<div class="vault">${LOCK}<div><h2>${escape(name ?? "Unnamed vault")}</h2><p class="small">${count(devices.length)}</p></div><span class="size">${size(bytes)}</span></div>
-	${devices.length > 0 ? `<ul class="devices">${devices.map((device) => `<li><b>${escape(device.name)}</b>${status(device)}</li>`).join("")}</ul>` : ""}
-</li>`,
-	);
-	return html(
-		"Vaults",
-		`<div class="top"><h1>Vaults</h1>${button}</div>
-<ul class="vaults">${rows.join("")}</ul>
-<p class="small">You see the names and sizes here, but never the files. They are encrypted.</p>`,
-	);
+	return html("Vaults", `<div class="top"><h1>Vaults</h1>${button}</div>
+<ul class="vaults">${vaults.map(vaultCard).join("")}</ul>`);
+}
+
+/** The vault with a line to each of its devices, as on the website's first page. */
+function vaultCard({ name, devices, bytes }: VaultSummary): string {
+	const line = ({ online }: DeviceSummary, n: number) => {
+		const x = ((n + 0.5) / devices.length) * 100;
+		const start = 50 + (x - 50) / 4;
+		return `<path${online ? ` class="online"` : ""} d="M${start} 0C${start} 30 ${x} 30 ${x} 58"/>`;
+	};
+	const picture = `<div class="picture"><div class="fits" style="--count: ${devices.length}">
+		<svg class="lines" viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">${devices.map(line).join("")}</svg>
+		<ul class="devices">${devices.map((device) => `<li>${SHAPES[device.kind ?? "server"]}<b>${escape(device.name)}</b>${status(device)}</li>`).join("")}</ul>
+	</div></div>`;
+	return `<li class="panel vault${devices.length > 3 ? " wide" : ""}">
+	<div class="sealed">${LOCK}<h2>${escape(name ?? "Unnamed vault")}</h2><span class="size"><small>Vault size</small>${size(bytes)}</span></div>
+	${devices.length > 0 ? picture : `<p class="small">No devices</p>`}
+</li>`;
 }
 
 export const newVaultPage = (invite: string) =>
@@ -271,8 +295,6 @@ export const invitePage = () =>
 	}${COPY}
 </script>`,
 	);
-
-const count = (devices: number) => (devices === 0 ? "No devices" : devices === 1 ? "1 device" : `${devices} devices`);
 
 function status({ online, complete, stuck, synced, seen }: DeviceSummary): string {
 	const show = (kind: string, text: string) => `<span class="status ${kind}">${text}</span>`;
