@@ -16,6 +16,8 @@ const USED = "This invite was already used, or has expired. Get a new one";
 /** Browsers only accept a cookie with this name over a secure connection, and never from another site. */
 const COOKIE = "__Host-session";
 
+const VAULT = "/vault/";
+
 const deviceName = (name: unknown) => cleanName(name) ?? "Unnamed device";
 
 const refuse = (error: string) => Response.json({ error }, { status: 401 });
@@ -29,7 +31,7 @@ export default {
 		}
 
 		const auth = await serverAuth(env, ctx.exports);
-		if (pathname === "/" || pathname === "/new-vault") return await answerOwner(request, env, ctx, auth);
+		if (pathname === "/" || pathname === "/new-vault" || pathname.startsWith(VAULT)) return await answerOwner(request, env, ctx, auth);
 		if (pathname === API && request.method === "POST") {
 			const { code, name, device } = await readJson(request);
 			const invite = await auth.openInvite(code);
@@ -73,7 +75,7 @@ export default {
 	},
 } satisfies ExportedHandler<Cloudflare.Env>;
 
-/** The pages on which the server's owner sees the vaults, and starts new ones. */
+/** The pages on which the server's owner sees the vaults, starts new ones, and deletes them. */
 async function answerOwner(request: Request, env: Cloudflare.Env, ctx: ExecutionContext, auth: Auth): Promise<Response> {
 	const { origin, pathname } = new URL(request.url);
 	const password = env.ADMIN_PASSWORD?.trim() ?? "";
@@ -94,9 +96,21 @@ async function answerOwner(request: Request, env: Cloudflare.Env, ctx: Execution
 	const session = request.headers.get("Cookie")?.match(new RegExp(`(?:^|; )${COOKIE}=([^;]*)`))?.[1] ?? "";
 	if (!(await auth.isSession(password, session))) return signInPage();
 	if (pathname === "/") return vaultsPage(await theServer(ctx.exports).vaults());
+	if (isPost && pathname.startsWith(VAULT)) await changeVault(request, ctx, pathname.slice(VAULT.length));
 	// Somebody who reloads or reopens this address did not ask for another invite.
-	if (!isPost) return new Response(null, { status: 303, headers: { Location: "/" } });
+	if (!isPost || pathname.startsWith(VAULT)) return new Response(null, { status: 303, headers: { Location: "/" } });
 	return newVaultPage(`${origin}/invite#start=${(await auth.invite()).code}`);
+}
+
+/** Removes a device from a vault, or deletes the vault. */
+async function changeVault(request: Request, ctx: ExecutionContext, id: string): Promise<void> {
+	const server = theServer(ctx.exports);
+	const form = await request.formData().catch(() => new FormData());
+	// It can be deleted already, in another tab.
+	if (!(await server.hasVault(id))) return;
+	const device = form.get("remove");
+	if (typeof device === "string") await ctx.exports.FileVault.getByName(id).removeDevice(device);
+	else if (form.has("delete")) await server.deleteVault(id);
 }
 
 /** Stores or returns the content of a file, or one chunk of it. Goes past the vault's Durable Object, which would have to hold all of it in memory. */

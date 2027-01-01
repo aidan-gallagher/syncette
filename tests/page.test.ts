@@ -1,9 +1,16 @@
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
 import { afterEach, describe, expect, inject, it } from "vitest";
 import { WebSocket } from "ws";
 
-import { API } from "../src/protocol.ts";
+import { API, CHECKSUM, REMOVED } from "../src/protocol.ts";
+import { hashOf, sealContent, sha256 } from "./crypt.ts";
 import { PASSWORD, startServer, withSetting } from "./server.ts";
-import { add, ask, create, newVault, post, read, save, signIn, startInvite, upload, values } from "./vault.ts";
+import { add, ask, call, create, download, invite, join, newVault, post, read, save, signIn, startInvite, upload, values } from "./vault.ts";
 
 describe("the server's page", () => {
 	it("lets only the owner in", async () => {
@@ -94,6 +101,82 @@ describe("a server of its own", () => {
 		expect(await status()).toEqual(["Some files can’t sync"]);
 		await expect(ask(laptop, "synced", { total: -1, stuck: false, kind: "laptop" })).rejects.toThrow("Invalid");
 		socket.close();
+	});
+
+	it("removes a device", async () => {
+		const origin = await start();
+		const Cookie = await signIn(origin);
+		const laptop = await newVault(origin, "Notes");
+		const phone = await add(laptop, "Lost phone");
+		const address = `/vault/${laptop.vault}`;
+		expect(await read(origin, Cookie)).toContain(`action="${address}"`);
+		const { id } = (await ask(laptop, "devices")).find(({ name }) => name === "Lost phone")!;
+		expect(await read(origin, Cookie)).toContain(`name="remove" value="${id}"`);
+		expect(await read(origin, Cookie)).not.toContain("It is the last device");
+
+		await post(origin + address, { remove: id });
+		expect((await post(origin + address, { remove: id }, { Cookie, "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
+		expect((await call(phone, { type: "list" })).status).toBe(200);
+
+		expect((await post(origin + address, { remove: id }, { Cookie })).headers.get("Location")).toBe("/");
+		expect((await call(phone, { type: "list" })).status).toBe(401);
+		expect((await call(laptop, { type: "list" })).status).toBe(200);
+		expect(await read(origin, Cookie)).not.toContain("Lost phone");
+		expect(await read(origin, Cookie)).toContain("It is the last device");
+	});
+
+	it("deletes a vault with all that is in it, and no other", { timeout: 30_000 }, async () => {
+		const folder = mkdtempSync(joinPath(tmpdir(), "syncette-server-"));
+		// So few at a time that it takes several rounds.
+		const origin = await start({}, [withSetting("MAX_REMOVED", "2")], folder);
+		const Cookie = await signIn(origin);
+		const [doomed, other] = [await newVault(origin, "My notes"), await newVault(origin, "Other")];
+		for (const text of ["a", "b", "c", "d", "e"]) await save(doomed, `${text}.md`, text);
+		await save(other, "a.md", "a");
+		const unused = await invite(doomed);
+		const address = `${origin}/vault/${doomed.vault}`;
+		const socket = new WebSocket(`${origin.replace("http", "ws")}${API}/${doomed.vault}/live`, { headers: { Authorization: `Bearer ${doomed.token}` } });
+		const closed = new Promise((resolve) => socket.once("close", resolve));
+		await new Promise((resolve) => socket.once("open", resolve));
+
+		await post(address, {}, { Cookie });
+		await post(address, { delete: "" });
+		expect((await post(address, { delete: "" }, { Cookie, "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
+		expect(await download(doomed, "a")).toBe("a");
+
+		// One upload is half done when the vault goes.
+		const sealed = Buffer.from(sealContent(doomed.key, "f".repeat(200_000)));
+		const upload = request(`${origin}${API}/${doomed.vault}/files/${hashOf(doomed.key, "f".repeat(200_000))}`, {
+			method: "PUT",
+			headers: { Authorization: `Bearer ${doomed.token}`, [CHECKSUM]: sha256(sealed), "Content-Length": sealed.length },
+		});
+		const uploaded = new Promise((resolve, reject) => upload.once("response", (response) => resolve(response.resume().statusCode)).once("error", reject));
+		upload.write(sealed.subarray(0, 100_000));
+		await new Promise((resolve) => setTimeout(resolve, 500));
+
+		expect((await post(address, { delete: "" }, { Cookie })).headers.get("Location")).toBe("/");
+		expect(await closed).toBe(REMOVED);
+		upload.end(sealed.subarray(100_000));
+		expect(await uploaded).toBe(200);
+
+		expect(await read(origin, Cookie)).not.toContain(doomed.vault);
+		expect((await call(doomed, { type: "list" })).status).toBe(401);
+		await expect(join(origin, doomed.vault, unused.code, "Late", unused.secret)).rejects.toThrow("already used");
+		expect((await post(address, { delete: "" }, { Cookie })).headers.get("Location")).toBe("/");
+		expect(await download(other, "a")).toBe("a");
+		expect(await read(origin, Cookie)).toContain(other.vault);
+
+		const keys = readdirSync(folder, { recursive: true, encoding: "utf8" })
+			.filter((path) => path.endsWith(".sqlite"))
+			.flatMap((path) => {
+				const database = new DatabaseSync(joinPath(folder, path), { readOnly: true });
+				const isBucket = database.prepare("SELECT 1 FROM sqlite_master WHERE name = '_mf_objects'").get();
+				const found = isBucket ? database.prepare("SELECT key FROM _mf_objects").all().map(({ key }) => String(key)) : [];
+				database.close();
+				return found;
+			});
+		expect(keys).toEqual([expect.stringContaining(other.vault)]);
+		rmSync(folder, { recursive: true });
 	});
 
 	it("slows down who guesses the password", async () => {

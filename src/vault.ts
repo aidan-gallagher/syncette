@@ -26,6 +26,7 @@ type FileRow = { id: string; path: string; version: number; hash: string | null;
 type VersionRow = { version: number; device: string; time: number; hash: string | null };
 
 export interface DeviceSummary {
+	id: string;
 	name: string;
 	/** Null if it has not synced yet. */
 	kind: Kind | null;
@@ -42,6 +43,7 @@ export interface DeviceSummary {
 
 /** What the server's owner gets to see of a vault. */
 export interface VaultSummary {
+	id: string;
 	name: string | null;
 	devices: DeviceSummary[];
 	/** How much the bucket holds, with old versions. */
@@ -55,11 +57,16 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 
 	constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
 		super(ctx, env);
+		this.createTables();
+		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+	}
+
+	private createTables(): void {
 		// `deleted` is when that happened, or 0 for a file that exists. A file that was deleted long ago has no path.
 		// `replaced` is when the next version came, or 0 for the present one.
 		// `large` has the contents that came in chunks. Until all of them are there, a content is not in `contents`, and `chunks` has the numbers of those that are.
 		// `synced.total` is what `total` was when the device last had everything, or null if it says that it does not. `synced.time` is when it last did.
-		ctx.storage.sql.exec(`
+		this.ctx.storage.sql.exec(`
 			CREATE TABLE IF NOT EXISTS files (
 				id TEXT PRIMARY KEY, path TEXT NOT NULL, version INTEGER NOT NULL, hash TEXT, proof TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
 			);
@@ -79,7 +86,6 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 			CREATE TABLE IF NOT EXISTS used_invites (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS locked_keys (invite TEXT PRIMARY KEY, locked TEXT NOT NULL, expires INTEGER NOT NULL);
 		`);
-		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 	}
 
 	/** Notes the name of a new vault, and adds its first device. */
@@ -102,14 +108,14 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 			for (const { size } of page.objects) bytes += size;
 			cursor = page.truncated ? page.cursor : undefined;
 		} while (cursor);
-		return { name: this.vaultName(), devices: this.devices().map((device) => this.summarize(device)), bytes };
+		return { id: this.ctx.id.name!, name: this.vaultName(), devices: this.devices().map((device) => this.summarize(device)), bytes };
 	}
 
 	private summarize({ id, name, added, seen, online }: Device): DeviceSummary {
 		const [said] = this.ctx.storage.sql.exec<{ total: number | null; stuck: number; time: number | null }>("SELECT total, stuck, time FROM synced WHERE device = ?", id);
 		const [row] = this.ctx.storage.sql.exec<{ kind: Kind }>("SELECT kind FROM kinds WHERE device = ?", id);
 		const complete = said ? said.total === this.total() : null;
-		return { name, kind: row?.kind ?? null, online, complete, stuck: said?.stuck === 1, synced: complete ? seen : (said?.time ?? null), seen: seen === added ? null : seen };
+		return { id, name, kind: row?.kind ?? null, online, complete, stuck: said?.stuck === 1, synced: complete ? seen : (said?.time ?? null), seen: seen === added ? null : seen };
 	}
 
 	/** All versions of all files added up. Kept, because adding them up reads every file. */
@@ -153,6 +159,7 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 
 	/** Adds a device by invitation, and hands it the locked key that came with that. Returns undefined if the invitation was used before. */
 	join(invite: Invite, device: string): { id: string; name: string | null; locked: string | null } | undefined {
+		if (this.isErased()) return undefined;
 		const { sql } = this.ctx.storage;
 		sql.exec("DELETE FROM used_invites WHERE expires < ?", Date.now());
 		const { rowsWritten } = sql.exec("INSERT OR IGNORE INTO used_invites VALUES (?, ?)", invite.id, invite.expires);
@@ -178,12 +185,14 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 	}
 
 	/** Notes that the bucket has this content. */
-	addContent(hash: string): void {
+	async addContent(hash: string): Promise<void> {
+		if (this.isErased()) return await this.env.FILES.delete(contentKey(this.ctx.id.name!, hash));
 		this.touch(hash, Date.now());
 	}
 
 	/** Notes that the bucket has one chunk of a large content. With the last one, the content is complete. */
-	addChunk(hash: string, number: number, count: number): void {
+	async addChunk(hash: string, number: number, count: number): Promise<void> {
+		if (this.isErased()) return await this.env.FILES.delete(contentKey(this.ctx.id.name!, hash, number));
 		const { sql } = this.ctx.storage;
 		const now = Date.now();
 		if (this.touchExisting(hash, now)) return;
@@ -289,11 +298,34 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		});
 	}
 
-	private removeDevice(id: string): void {
+	/** It keeps the files that it has, but hears of nothing new. */
+	removeDevice(id: string): void {
 		this.ctx.storage.sql.exec("DELETE FROM devices WHERE id = ?", id);
 		this.ctx.storage.sql.exec("DELETE FROM synced WHERE device = ?", id);
 		this.ctx.storage.sql.exec("DELETE FROM kinds WHERE device = ?", id);
 		for (const socket of this.ctx.getWebSockets(id)) socket.close(REMOVED, "This device was removed");
+	}
+
+	/** Deletes all that the server has of this vault, for good. If this is interrupted, it can be done again. */
+	async erase(): Promise<void> {
+		const { kv } = this.ctx.storage;
+		// First, so that nothing is added meanwhile. An upload that is under way removes itself when it is done, and invites open nothing.
+		kv.put("erased", true);
+		for (const { id } of this.devices()) this.removeDevice(id);
+		await this.removal;
+		const prefix = contentKey(this.ctx.id.name!, "");
+		for (let isMore = true; isMore; ) {
+			const { objects, truncated } = await this.env.FILES.list({ prefix, limit: MAX_REMOVED });
+			if (objects.length > 0) await this.env.FILES.delete(objects.map(({ key }) => key));
+			isMore = truncated;
+		}
+		await this.ctx.storage.deleteAll();
+		this.createTables();
+		kv.put("erased", true);
+	}
+
+	private isErased(): boolean {
+		return this.ctx.storage.kv.get("erased") === true;
 	}
 
 	/** Includes deleted files. Also clears out what is old, because this reads every file anyway. */

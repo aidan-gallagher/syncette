@@ -72,11 +72,12 @@ const STYLE = `
 
 	.top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1.5rem; }
 	.vaults { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1rem; margin: 2.5rem 0 0; padding: 0; list-style: none; }
-	.vault { position: relative; isolation: isolate; overflow: hidden; }
-	.vault::before { content: ""; position: absolute; inset: -6rem 0 auto; z-index: -1; height: 17rem; background: radial-gradient(closest-side, #ff7a1a4d, transparent); }
+	.vault { position: relative; background: radial-gradient(closest-side, #ff7a1a4d, transparent) 50% -6rem / 100% 17rem no-repeat var(--panel); }
+	/* The menu can reach over the next vault. */
+	.vault:has([open]) { z-index: 1; }
 	/* With more devices, the picture needs the whole width. */
 	.wide { grid-column: 1 / -1; }
-	.sealed { display: flex; align-items: center; gap: .7rem; width: min(100%, 19rem); margin: 0 auto; padding: .6rem 1rem; border-radius: 14px; background: var(--orange); color: #111; box-shadow: 0 0 2rem #ff7a1a59; }
+	.sealed { display: flex; align-items: center; gap: .7rem; width: min(100% - 5.5rem, 17rem); margin: 0 auto; padding: .6rem 1rem; border-radius: 14px; background: var(--orange); color: #111; box-shadow: 0 0 2rem #ff7a1a59; }
 	.sealed svg { flex: none; width: 1.25rem; }
 	.sealed h2 { flex: 1; min-width: 0; }
 	.size { font-weight: 650; line-height: 1.2; text-align: right; white-space: nowrap; }
@@ -94,6 +95,15 @@ const STYLE = `
 	.good { color: #8eeab3; }
 	.busy { color: var(--amber); }
 	.stuck { color: var(--warning); }
+	.more { position: absolute; top: .8rem; right: .8rem; }
+	.more summary { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 8px; color: var(--quiet); font: 700 1.3rem/1 var(--title); list-style: none; cursor: pointer; }
+	.more summary::-webkit-details-marker { display: none; }
+	.more summary:hover, .more[open] summary { background: #ffffff14; color: var(--ink); }
+	.more form { position: absolute; top: 2.6rem; right: 0; width: max-content; min-width: 12rem; max-width: 17rem; padding: .4rem; border: 1px solid #4a433d; border-radius: 12px; background: #221f1c; box-shadow: 0 1rem 2.5rem #000c; }
+	.more button { display: block; width: 100%; padding: .5rem .8rem; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: .98rem; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+	.more button:hover { background: #ffffff14; }
+	.more hr { margin: .35rem .4rem; border: 0; border-top: 1px solid var(--line); }
+	.more .delete { color: var(--warning); }
 
 	.ways { display: grid; gap: 1rem; margin: 2.5rem 0 1.5rem; }
 	.ways > * { min-width: 0; }
@@ -208,11 +218,18 @@ ${button}
 		);
 	}
 	return html("Vaults", `<div class="top"><h1>Vaults</h1>${button}</div>
-<ul class="vaults">${vaults.map(vaultCard).join("")}</ul>`);
+<ul class="vaults">${vaults.map(vaultCard).join("")}</ul>
+<script>
+	for (const button of document.querySelectorAll("[data-ask]")) button.onclick = () => confirm(button.dataset.ask);
+	const close = (except) => document.querySelectorAll(".more[open]").forEach((menu) => menu.contains(except) || (menu.open = false));
+	document.onclick = (event) => close(event.target);
+	document.onkeydown = (event) => event.key === "Escape" && close(null);
+</script>`);
 }
 
 /** The vault with a line to each of its devices, as on the website's first page. */
-function vaultCard({ name, devices, bytes }: VaultSummary): string {
+function vaultCard({ id, name, devices, bytes }: VaultSummary): string {
+	const shown = escape(name ?? "Unnamed vault");
 	const line = ({ online }: DeviceSummary, n: number) => {
 		const x = ((n + 0.5) / devices.length) * 100;
 		const start = 50 + (x - 50) / 4;
@@ -222,9 +239,16 @@ function vaultCard({ name, devices, bytes }: VaultSummary): string {
 		<svg class="lines" viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">${devices.map(line).join("")}</svg>
 		<ul class="devices">${devices.map((device) => `<li>${SHAPES[device.kind ?? "server"]}<b>${escape(device.name)}</b>${status(device)}</li>`).join("")}</ul>
 	</div></div>`;
+	// Only devices have the vault's key.
+	const last = devices.length === 1 ? " It is the last device, so nobody can open this vault any more." : "";
+	const remove = (device: DeviceSummary) => `<button name="remove" value="${device.id}" data-ask="Remove ${escape(device.name)}?${last}">Remove ${escape(device.name)}</button>`;
 	return `<li class="panel vault${devices.length > 3 ? " wide" : ""}">
-	<div class="sealed">${LOCK}<h2>${escape(name ?? "Unnamed vault")}</h2><span class="size"><small>Vault size</small>${size(bytes)}</span></div>
+	<div class="sealed">${LOCK}<h2>${shown}</h2><span class="size"><small>Vault size</small>${size(bytes)}</span></div>
 	${devices.length > 0 ? picture : `<p class="small">No devices</p>`}
+	<details class="more"><summary aria-label="Change ${shown}">⋯</summary><form method="post" action="/vault/${id}">
+		${devices.map(remove).join("")}${devices.length > 0 ? "<hr>" : ""}
+		<button class="delete" name="delete" data-ask="Delete ${shown}? This cannot be undone.">Delete vault</button>
+	</form></details>
 </li>`;
 }
 

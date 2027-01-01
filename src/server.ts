@@ -44,6 +44,16 @@ export class Owner extends DurableObject<Cloudflare.Env> {
 		const ids = [...this.ctx.storage.sql.exec<{ id: string }>("SELECT id FROM vaults ORDER BY added, id")];
 		return await Promise.all(ids.map(({ id }) => this.ctx.exports.FileVault.getByName(id).summary()));
 	}
+
+	hasVault(id: string): boolean {
+		return [...this.ctx.storage.sql.exec("SELECT id FROM vaults WHERE id = ?", id)].length > 0;
+	}
+
+	/** It stays on the list until all of it is gone, so that its owner can try again. */
+	async deleteVault(id: string): Promise<void> {
+		await this.ctx.exports.FileVault.getByName(id).erase();
+		this.ctx.storage.sql.exec("DELETE FROM vaults WHERE id = ?", id);
+	}
 }
 
 export const theServer = (exports: Cloudflare.Exports) => exports.Owner.getByName("server");
