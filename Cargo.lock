@@ -1450,7 +1450,7 @@ dependencies = [
 
 [[package]]
 name = "syncette"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "clap",
  "jiff",
@@ -1462,7 +1462,7 @@ dependencies = [
 
 [[package]]
 name = "syncette-android"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "jni",
  "rustls-platform-verifier",
@@ -1471,7 +1471,7 @@ dependencies = [
 
 [[package]]
 name = "syncette-engine"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "aws-lc-rs",
  "base64",
