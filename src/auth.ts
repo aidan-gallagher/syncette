@@ -6,7 +6,7 @@ export interface Invite {
 
 /** For one more device in a vault. */
 const INVITE_MS = 10 * 60 * 1000;
-/** For a new vault. This one often goes to somebody else, who may not read it straight away. */
+/** For a new vault. Longer, because the first device often needs Syncette installed first. */
 const START_MS = 24 * 60 * 60 * 1000;
 const SESSION_MS = 60 * 60 * 1000;
 export const MIN_KEY_LENGTH = 32;

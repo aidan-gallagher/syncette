@@ -114,6 +114,12 @@ class AppTest {
 	}
 
 	@Test
+	fun `tells an invite for a new vault from one for a vault that exists`() {
+		assertEquals(true, startsVault("syncette://notes.example.com/invite#start=a.1.b"))
+		assertEquals(false, startsVault("syncette://notes.example.com/invite#join=a.b.1.c.d"))
+	}
+
+	@Test
 	fun `says how things are`() {
 		val status = Status("notes", synced = 0)
 		assertEquals("Synced 5 min ago", headline(status, 5 * 60_000))

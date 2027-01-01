@@ -49,7 +49,7 @@ export async function startInvite(server = inject("server")): Promise<string> {
 		// Kept, because a server lets nobody sign in too often.
 		if (!sessions.has(server)) sessions.set(server, signIn(server));
 		const page = await (await post(`${server}/new-vault`, {}, { Cookie: await sessions.get(server)! })).text();
-		return page.match(/id="invite">([^<]+)</)?.[1];
+		return page.match(/syncette connect ~\/my-folder ([^<]+)</)?.[1];
 	};
 	const invite = await ask();
 	if (invite) return invite;

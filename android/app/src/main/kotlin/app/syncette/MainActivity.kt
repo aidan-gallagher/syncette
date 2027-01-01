@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
 				UnlockedService.update(this@MainActivity)
 			}
 			SyncetteTheme {
-				if (status.folder == null) SetUp(status, access, invite, { invite = it }, ::openFileAccess, { syncette.sync.connect(it, invite, deviceName()) })
+				if (status.folder == null) SetUp(status, access, syncette.settings, ::apps, ::choose, invite, { invite = it }, ::openFileAccess, { syncette.sync.connect(it, invite, deviceName()) })
 				else Home(status, access, syncette.settings, ::apps, ::choose, syncette.sync::syncNow, ::openAccessibility, ::openAppInfo, syncette.sync::invite, syncette.sync::leave)
 			}
 		}

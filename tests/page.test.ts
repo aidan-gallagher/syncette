@@ -62,6 +62,14 @@ describe("a server of its own", () => {
 		expect(text).not.toContain("<b>notes");
 	});
 
+	it("offers a new vault to a phone and a computer, whatever the browser says it is", async () => {
+		const server = await start();
+		const page = await (await post(`${server}/new-vault`, {}, { Cookie: await signIn(server) })).text();
+		const invite = page.match(/syncette connect ~\/my-folder ([^<]+)</)![1]!;
+		expect(page).toContain(`href="${invite.replace("http", "syncette")}"`);
+		expect(await read(server, "", "/invite")).toMatch(/Open the Syncette app[^]*Run this, with your own folder/);
+	});
+
 	it("says which devices have everything, by what they said themselves", async () => {
 		const origin = await start();
 		const cookie = await signIn(origin);

@@ -4,7 +4,7 @@ import { renderSVG } from "uqr";
 
 import type { DeviceSummary, VaultSummary } from "./vault.ts";
 
-/** Names come from devices, and those can be somebody else's. */
+/** Devices choose their own names, and those can have any character. */
 const escape = (text: string) => text.replace(/[&<>"']/g, (letter) => `&#${letter.charCodeAt(0)};`);
 
 /** The logo, an S made of two matching pieces. site/public/logo.svg is the same drawing. */
@@ -80,11 +80,11 @@ const STYLE = `
 
 	.ways { display: grid; gap: 1rem; margin: 2.5rem 0 1.5rem; }
 	.ways > * { min-width: 0; }
-	.qr svg { width: 16rem; max-width: 100%; margin: 1.25rem auto 0; border-radius: 1rem; }
-	@media (min-width: 48rem) {
-		.ways { grid-template-columns: 1fr 20rem; }
-		.qr { grid-area: 1 / 2 / span 2; }
-	}
+	.scan svg { width: 16rem; max-width: 100%; margin: 1.25rem auto; border-radius: 1rem; }
+	@media (min-width: 48rem) { .ways { grid-template-columns: 1fr 1fr; align-items: start; } }
+	/* A phone cannot scan its own screen. */
+	@media (pointer: coarse) { .scan { display: none; } }
+	@media not (pointer: coarse) { .tap { display: none; } }
 	/* An invite is long and says nothing to people, so only its start is shown. Copying takes all of it. */
 	.copies { display: flex; align-items: center; gap: .6rem; margin: 1rem 0; padding: .5rem .5rem .5rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--page); }
 	.copies code { flex: 1; min-width: 0; padding: 0; overflow: hidden; background: none; line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
@@ -139,7 +139,7 @@ const install = (page: "linux" | "android") => `<a href="https://syncette-site.a
 const COMMAND = `<p class="small">No <code>syncette</code> yet? ${install("linux")} first.</p>`;
 
 /** Only the app knows addresses that start with syncette. */
-const OPEN = `.replace(/^https?/, "syncette")`;
+const inApp = (invite: string) => invite.replace(/^https?/, "syncette");
 
 /** Without a password, nobody can start a vault. Devices that are connected go on as before. */
 export const lockedPage = () =>
@@ -172,7 +172,7 @@ export const signInPage = (problem = "", status = 200) =>
 	<label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
 	<button class="main">Sign in</button>
 </form>
-<p class="small">You only need this to start a new vault. To add a device to a vault that you have, run <code>syncette add-device</code> on a connected computer.</p>
+<p class="small">You only need this to start a new vault. To add a device to a vault that you have, press <b>Add a device</b> in the app on a connected phone, or run <code>syncette add-device</code> on a connected computer.</p>
 <p class="small">Forgot the password? Change the secret <code>ADMIN_PASSWORD</code> in the server's settings at Cloudflare. Your devices stay connected.</p>
 </div>`,
 		status,
@@ -208,73 +208,67 @@ export const newVaultPage = (invite: string) =>
 	html(
 		"Invite for a new vault",
 		`<h1>New vault</h1>
-<p class="lead">Connect its first device with this invite. It works once, within a day.</p>
+<p class="lead">Connect its first device, a phone or a computer. This invite works once, within a day.</p>
 <div class="ways">
+	<section class="panel">
+		<h2>On a phone</h2>
+		<div class="scan">
+			<p>Scan this with your phone:</p>
+			${renderSVG(invite, { border: 3 })}
+			<p class="small">Is this page on your phone? <a href="${escape(inApp(invite))}">Open the Syncette app</a>.</p>
+		</div>
+		<div class="tap">
+			<p><a class="main" href="${escape(inApp(invite))}">Open the Syncette app</a></p>
+			<p class="small">Nothing happens? ${install("android")} first.</p>
+		</div>
+	</section>
 	<section class="panel">
 		<h2>On a computer</h2>
 		<p>Run this, with your own folder:</p>
 		${copies(`syncette connect ~/my-folder ${escape(invite)}`)}
 		${COMMAND}
 	</section>
-	<section class="panel qr" id="scan">
-		<h2>On a phone</h2>
-		<p>Scan this in the Syncette app:</p>
-		${renderSVG(invite, { border: 3 })}
-	</section>
-	<section class="panel" id="phone" hidden>
-		<h2>On this phone</h2>
-		<p><a class="main" id="open">Open the Syncette app</a></p>
-		<p class="small">Nothing happens? ${install("android")} first.</p>
-	</section>
-	<section class="panel">
-		<h2>For somebody else</h2>
-		<p>Give them a vault of their own, which you cannot read. Send them this address privately:</p>
-		${copies(escape(invite), "invite")}
-	</section>
 </div>
 <p><a href="/">Back to the vaults</a></p>
-<script>
-	// A phone cannot scan its own screen.
-	if (/Android/.test(navigator.userAgent)) {
-		const phone = document.getElementById("phone");
-		document.getElementById("open").href = document.getElementById("invite").textContent${OPEN};
-		document.getElementById("scan").replaceWith(phone);
-		phone.parentElement.prepend(phone);
-		phone.hidden = false;
-	}${COPY}
+<script>${COPY}
 </script>`,
 	);
 
-/** For who opens an invite in a browser. What is in it comes after the #, which browsers never send to the server. */
+/**
+ * For who opens an invite in a browser, such as with a phone's camera. What is in it comes after the #, which browsers never send to the server.
+ * Shows both ways, because browsers on a phone can pretend to be on a computer.
+ */
 export const invitePage = () =>
 	html(
 		"Your invite",
 		`<div class="single">
 <h1>Your Syncette invite</h1>
-<div class="panel" id="phone" hidden>
-	<a class="main" id="open">Open the Syncette app</a>
-	<p>Nothing happens? ${install("android")} first.</p>
+<p class="lead" id="wrong" hidden>This invite is not complete. Scan it, or copy all of it again.</p>
+<div id="ways">
+	<div class="panel">
+		<h2>On this phone</h2>
+		<p><a class="main" id="open">Open the Syncette app</a></p>
+		<p class="small">Nothing happens? ${install("android")} first.</p>
+	</div>
+	<div class="panel">
+		<h2>On a computer</h2>
+		<p>Run this, with your own folder:</p>
+		${copies("", "command")}
+		${COMMAND}
+	</div>
+	<p class="small">An invite works once. Keep it private, because it can give access to your files.</p>
 </div>
-<div class="panel" id="computer">
-	<p>Run this, with your own folder:</p>
-	${copies("", "command")}
-	${COMMAND}
-</div>
-<p class="small">An invite works once. Keep it private, because it can give access to files.</p>
 </div>
 <script>
 	// Only what an invite can have in it, because people copy this into a terminal.
 	if (/^#(start|join)=[\\w.-]+$/.test(location.hash)) {
 		const invite = location.origin + "/invite" + location.hash;
 		document.getElementById("command").textContent = "syncette connect ~/my-folder " + invite;
-		if (/Android/.test(navigator.userAgent)) {
-			document.getElementById("open").href = invite${OPEN};
-			document.getElementById("phone").hidden = false;
-			document.getElementById("computer").hidden = true;
-		}${COPY}
+		document.getElementById("open").href = invite.replace(/^https?/, "syncette");
 	} else {
-		document.getElementById("computer").textContent = "This invite is not complete. Copy the whole address again.";
-	}
+		document.getElementById("wrong").hidden = false;
+		document.getElementById("ways").hidden = true;
+	}${COPY}
 </script>`,
 	);
 

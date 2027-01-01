@@ -75,9 +75,20 @@ import kotlin.math.floor
 private fun shortPath(path: String) = path.removePrefix(Environment.getExternalStorageDirectory().path + "/")
 
 @Composable
-fun SetUp(status: Status, access: Access, invite: String, setInvite: (String) -> Unit, allowFiles: () -> Unit, connect: (folder: String) -> Unit) = Screen {
+fun SetUp(
+	status: Status,
+	access: Access,
+	settings: Settings,
+	allApps: () -> List<Choice>,
+	choose: (Trigger) -> Unit,
+	invite: String,
+	setInvite: (String) -> Unit,
+	allowFiles: () -> Unit,
+	connect: (folder: String) -> Unit,
+) = Screen {
 	var folder by rememberSaveable { mutableStateOf<String?>(null) }
 	var isChoosing by remember { mutableStateOf(false) }
+	var trigger by remember { mutableStateOf(settings.trigger) }
 	Text("Sync files across your devices", Modifier.padding(top = 36.dp, bottom = 20.dp), style = MaterialTheme.typography.displaySmall)
 
 	Step(1, if (access.files) "Syncette can use your files" else "Let Syncette use your files", access.files) {
@@ -88,13 +99,25 @@ fun SetUp(status: Status, access: Access, invite: String, setInvite: (String) ->
 	}
 	Step(2, folder?.let(::shortPath) ?: "Choose your folder", folder != null, { isChoosing = true }.takeIf { folder != null && !status.isBusy }) {
 		if (folder == null) {
-			Small("This is usually your Obsidian vault. It has to be in the phone's own storage, not inside Obsidian.")
+			Small("Any folder in the phone's own storage, such as your notes. An Obsidian vault works too, unless Obsidian keeps it in its own private storage.")
 			Action("Choose", isMain = true, access.files) { isChoosing = true }
 		}
 	}
-	Step(3, "Connect it", isDone = false) {
-		val server = serverOf(invite)
-		if (server == null) Small("You need an invite. A connected computer shows one if you run \"syncette add-device\", and a connected phone if you press Add a device. For a new vault, open your server's address in a browser.")
+	Step(3, "Choose when to sync", isDone = false) {
+		WhenToSync(settings, access, allApps, trigger) {
+			trigger = it
+			choose(it)
+		}
+		if (trigger == Trigger.APP && !access.watching) Small("Syncette shows you those steps once you are connected.")
+	}
+	val server = serverOf(invite)
+	val isNew = server != null && startsVault(invite)
+	Step(4, if (isNew) "Start your new vault" else "Connect it", isDone = false) {
+		if (server == null) {
+			Small("You need an invite.")
+			Small("For a new vault: open your server's page, on this phone or on another screen, and press New vault.")
+			Small("For a vault that you have: press Add a device in the app on a connected phone, or run \"syncette add-device\" on a connected computer.")
+		}
 		val missing = when {
 			!access.files -> "First let Syncette use your files, in step 1."
 			folder == null -> "First choose your folder, in step 2."
@@ -126,8 +149,8 @@ fun SetUp(status: Status, access: Access, invite: String, setInvite: (String) ->
 		)
 		folder?.let { Small("Files that are already in ${shortPath(it)} are kept, and go to your other devices too.") }
 		// Any web page can open an invite in this app, so it has to show where the files would go.
-		server?.let { Small("They will sync through the server $it.") }
-		Action("Connect", isMain = true, missing == null && !status.isBusy, start)
+		server?.let { Small("Your files will sync through the server $it.") }
+		Action(if (isNew) "Start the vault" else "Connect", isMain = true, missing == null && !status.isBusy, start)
 		missing?.let { Small(it) }
 		if (status.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
 		status.failure?.let { Wrong(it.text) }
@@ -155,7 +178,7 @@ private fun FolderDialog(close: () -> Unit, choose: (String) -> Unit) {
 			Column(Modifier.verticalScroll(rememberScrollState()), spacedBy(8.dp)) {
 				when {
 					found == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-					found!!.isEmpty() -> Small("No Obsidian vault found. Obsidian may keep it in its own private storage, which other apps cannot see. You can also choose or make an empty folder, and open it as a vault in Obsidian later.")
+					found!!.isEmpty() -> Small("Press Another folder, and choose any folder, or make a new one. Looking for an Obsidian vault? None was found. Obsidian may keep it in its own private storage, which other apps cannot see.")
 					else -> found!!.forEach { TextButton({ choose(it) }, Modifier.fillMaxWidth()) { Text(shortPath(it), Modifier.fillMaxWidth()) } }
 				}
 				if (isWrong) Wrong("Syncette cannot use that folder. Choose one in the phone's own storage.")
@@ -195,12 +218,8 @@ fun Home(
 			askToNotify.launch(POST_NOTIFICATIONS)
 		}
 	}
-	var apps by remember { mutableStateOf(settings.apps) }
-	var isChoosing by remember { mutableStateOf(false) }
 	var isLeaving by remember { mutableStateOf(false) }
 	var isInviting by remember { mutableStateOf(false) }
-	val names = remember { allApps() }
-	val chosen = names.filter { it.id in apps }.joinToString(" or ") { it.name }.ifEmpty { "certain apps" }
 
 	Column(Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 12.dp), spacedBy(8.dp), CenterHorizontally) {
 		Emblem(mood(status, access), Modifier.padding(bottom = 20.dp))
@@ -221,15 +240,10 @@ fun Home(
 	}
 
 	Heading("When to sync")
-	Option("Whenever the phone is unlocked", "Works right away. Files are usually up to date before you open them. Android shows a notification, which you can hide.", trigger == Trigger.UNLOCK) {
-		trigger = Trigger.UNLOCK
-		choose(Trigger.UNLOCK)
+	WhenToSync(settings, access, allApps, trigger) {
+		trigger = it
+		choose(it)
 	}
-	Option("Only while I use $chosen", if (access.watching) "Uses less battery. ✓ Set up in Android's settings." else "Uses less battery, but takes a few steps in Android's settings.", trigger == Trigger.APP) {
-		trigger = Trigger.APP
-		choose(Trigger.APP)
-	}
-	if (trigger == Trigger.APP) Action("Choose apps", isMain = false) { isChoosing = true }
 
 	if (trigger == Trigger.APP && !access.watching) {
 		Heading("Finish setting this up")
@@ -265,10 +279,6 @@ fun Home(
 	Action("Add a device", isMain = false) { isInviting = true }
 	TextButton({ isLeaving = true }, Modifier.fillMaxWidth(), enabled = !status.isBusy) { Text("Disconnect this phone", color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
-	if (isChoosing) AppsDialog(names, apps, { isChoosing = false }) {
-		settings.apps = it
-		apps = it
-	}
 	if (isInviting) InviteDialog(invite) { isInviting = false }
 	if (isLeaving) AlertDialog(
 		onDismissRequest = { isLeaving = false },
@@ -282,6 +292,25 @@ fun Home(
 		},
 		dismissButton = { TextButton({ isLeaving = false }) { Text("Cancel") } },
 	)
+}
+
+/** The choice between syncing all the time and only for certain apps. */
+@Composable
+private fun WhenToSync(settings: Settings, access: Access, allApps: () -> List<Choice>, trigger: Trigger, choose: (Trigger) -> Unit) {
+	var apps by remember { mutableStateOf(settings.apps) }
+	var isChoosing by remember { mutableStateOf(false) }
+	val names = remember { allApps() }
+	val chosen = names.filter { it.id in apps }.joinToString(" or ") { it.name }
+	Option("Whenever the phone is unlocked", "Works right away. Files are usually up to date before you open them. Android shows a notification, which you can hide.", trigger == Trigger.UNLOCK) { choose(Trigger.UNLOCK) }
+	Option("Only while I use certain apps", "Such as your notes app. Uses less battery" + if (access.watching) ". ✓ Set up in Android's settings." else ", but takes a few steps in Android's settings.", trigger == Trigger.APP) { choose(Trigger.APP) }
+	if (trigger == Trigger.APP) {
+		Small(if (chosen.isEmpty()) "No app is chosen yet, so nothing starts a sync." else "Syncs while you use $chosen.")
+		Action("Choose apps", isMain = false) { isChoosing = true }
+	}
+	if (isChoosing) AppsDialog(names, apps, { isChoosing = false }) {
+		settings.apps = it
+		apps = it
+	}
 }
 
 /** Shows an invite for one more device. A new one each time, because it works once. */

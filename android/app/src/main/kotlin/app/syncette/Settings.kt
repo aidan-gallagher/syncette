@@ -65,3 +65,6 @@ fun webInvite(pasted: String): String {
 
 /** The server that an invite leads to. Returns null if it is not an address. */
 fun serverOf(pasted: String): String? = runCatching { URI(webInvite(pasted)).host }.getOrNull()
+
+/** Whether an invite is for a new vault, and not for one that exists. */
+fun startsVault(pasted: String): Boolean = "/invite#start=" in pasted
