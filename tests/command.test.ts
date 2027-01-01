@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { cleanUp, connectFolder, Folder, json, syncette, syncetteAt } from "./syncette.ts";
+import { cleanUp, connectFolder, Folder, json, syncette, syncetteAt, tab } from "./syncette.ts";
 import { PASSWORD, startServer } from "./server.ts";
 import { ask, link, newVault, startInvite, until } from "./vault.ts";
 
@@ -21,6 +21,8 @@ class Computer {
 	};
 	/** What people see. */
 	say = (...args: string[]) => syncetteAt({ config: this.config }, ...args);
+	/** What the Tab key offers for the last of these words. */
+	tab = (...words: string[]) => tab(words, { config: this.config });
 	connect = (folder: string, invite = "", ...args: string[]) => json(["connect", folder, ...(invite ? [invite] : []), ...args], { config: this.config });
 	status = async () => (await this.run("status")).folders as Record<string, any>[];
 
@@ -163,6 +165,15 @@ describe("with a login", () => {
 		const text = (await computer.say("status")).stdout;
 		expect(text).toMatch(/^On this computer\n  notes \(\d+ KB\), [^]+\n  notes 2 \([^]+\nAlso on your server\n  photos \(\d+ KB\)\n    Laptop, /);
 
+		// Tab knows them too, with quotes where a shell needs them.
+		expect(await computer.tab("delete", "")).toEqual(["notes", "notes\\ 2", "photos"]);
+		expect(await computer.tab("delete", "notes\\ ")).toEqual(["notes\\ 2"]);
+		expect(await computer.tab("delete", '"notes ')).toEqual(["notes 2"]);
+		expect(await computer.tab("invite", "")).toEqual(["notes", "notes\\ 2"]);
+		expect(await computer.tab("disconnect", "--json", "p")).toEqual(["photos"]);
+		expect(await computer.tab("disconnect", "notes\\ 2", "")).toEqual(["Laptop"]);
+		expect(await computer.tab("disconnect", "photos", "L")).toEqual(["Laptop"]);
+
 		// Vaults and devices also go by their IDs.
 		const photos = status.server.vaults[2];
 		const removed = await computer.say("disconnect", photos.id, photos.devices[0].id);
@@ -233,6 +244,20 @@ describe.concurrent("the command", () => {
 
 	it("prints the help by itself", async () => {
 		expect((await syncette()).stdout.trim()).toBe((await syncette("--help")).stdout.trim());
+	});
+
+	it("completes commands, options and folders with Tab", async () => {
+		const folder = new Folder();
+		folder.write("my notes/a.md", "");
+		folder.write("my file.md", "");
+		const commands = await tab([""]);
+		expect(commands).toEqual([...(await syncette("--help")).stdout.matchAll(/^  ([a-z]+) /gm)].map(([, command]) => command).sort());
+		expect(await tab(["dis"])).toEqual(["disconnect"]);
+		expect(await tab(["create", "my"], { cwd: folder.path })).toEqual(["my notes"]);
+		expect(await tab(["create", "--n"])).toEqual(["--name"]);
+		expect(await tab(["connect", "--name", ""])).toEqual([]);
+		expect(await tab(["connect", "a", ""])).toEqual([]);
+		expect(await tab(["delete", ""])).toEqual([]);
 	});
 
 	it("knows the folder that it is run in, or below", async () => {

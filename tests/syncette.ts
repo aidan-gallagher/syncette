@@ -33,6 +33,13 @@ export async function json(args: string[], { config = noServices, cwd = tmpdir()
 	return { ...(JSON.parse(stdout) as Record<string, any>), code } as Record<string, any> & { code: number };
 }
 
+/** What bash offers when somebody presses Tab at the end of these words, which come after `syncette`. */
+export async function tab(words: string[], { config = noServices, cwd = tmpdir() } = {}): Promise<string[]> {
+	const script = 'source "$1"; shift; COMP_WORDS=("$@"); COMP_CWORD=$(($# - 1)); _syncette; ((${#COMPREPLY[@]})) && printf "%s\\n" "${COMPREPLY[@]}"; true';
+	const { stdout } = await run("bash", ["-c", script, "bash", resolve("packaging/completion.bash"), resolve(PROGRAM), ...words], { env: env(config), cwd });
+	return [...new Set(stdout.split("\n").filter(Boolean))].sort();
+}
+
 /** Connects a folder, and does not sync it in the background. Returns what the program printed. */
 export const connectFolder = async (folder: Folder, invite: string, name = "Folder") =>
 	(await syncette("connect", folder.path, invite, "--name", name, "--no-background")).stdout;

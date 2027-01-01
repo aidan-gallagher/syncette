@@ -131,6 +131,9 @@ enum Command {
 	/// Keep a folder in sync until this is stopped. The background service runs this
 	#[command(hide = true)]
 	Watch { folder: PathBuf },
+	/// List what can come next after a command, one on each line. Completion with Tab runs this
+	#[command(hide = true)]
+	Names { command: String, vault: Option<String> },
 }
 
 /// What a command has to say, for people and for programs.
@@ -191,6 +194,7 @@ fn run(Cli { command, json }: Cli) -> Result<Answer> {
 		Some(Command::Status) => Ok(show_status()),
 		Some(Command::Sync { folder }) => sync(&full(&folder)?, json),
 		Some(Command::Watch { folder }) => watch(&full(&folder)?),
+		Some(Command::Names { command, vault }) => Ok(names(&command, vault.as_deref(), json)),
 	}
 }
 
@@ -455,6 +459,35 @@ fn disconnect_folder(here: &Here) -> Result<Answer> {
 fn show_status() -> Answer {
 	let overview = Overview { here: known_folders().iter().map(|folder| Look::at(folder)).collect(), server: login::saved().map(|owner| (owner.server().to_owned(), owner.vaults())) };
 	Answer { text: overview.to_text(), json: overview.to_json() }
+}
+
+/// The vaults that a command can be about, or with a vault, its devices.
+fn names(command: &str, vault: Option<&str>, is_json: bool) -> Answer {
+	let mut names = Vec::new();
+	// Only the server can delete a vault.
+	for here in Here::all().into_iter().filter(|_| command != "delete") {
+		match vault {
+			None => names.push(here.vault),
+			Some(vault) if is_meant(vault, &here.vault, here.vault_id.as_deref()) => names.push(here.device),
+			Some(_) => {}
+		}
+	}
+	if !is_json {
+		// The server can take long, and whoever asked may not wait for it.
+		names.iter().for_each(|name| println!("{}", plain(name)));
+	}
+	let here = names.len();
+	// An invite needs the key, which the server does not have.
+	let vaults = login::saved().filter(|_| command != "invite").and_then(|owner| owner.vaults().ok()).unwrap_or_default();
+	for other in vaults {
+		let name = name_of(&other.name);
+		match vault {
+			None => names.push(name.into()),
+			Some(vault) if is_meant(vault, name, Some(&other.id)) => names.extend(other.devices.into_iter().map(|device| device.name)),
+			Some(_) => {}
+		}
+	}
+	Answer { text: names[here..].join("\n"), json: json!({ "names": names }) }
 }
 
 fn watch(folder: &Path) -> Result<Answer> {
