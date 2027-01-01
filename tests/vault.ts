@@ -174,4 +174,7 @@ export async function until(check: () => boolean | Promise<boolean>, timeoutMs =
 	}
 }
 
+/** How long to wait for the end of a live connection. The test server has a relay in front of it that passes that on ten seconds late. Without the relay, it takes a moment. */
+export const UNTIL_CLOSED_MS = 40_000;
+
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

@@ -9,7 +9,7 @@ import { WebSocket } from "ws";
 import { API, REMOVED } from "../src/protocol.ts";
 import type { FileInfo } from "../src/protocol.ts";
 import { startServer, withSetting } from "./server.ts";
-import { add, ask, call, create, invite, join, newVault, paths, readable, save, startInvite, until, values } from "./vault.ts";
+import { add, ask, call, create, invite, join, newVault, paths, readable, save, startInvite, until, UNTIL_CLOSED_MS, values } from "./vault.ts";
 import type { Connection } from "./vault.ts";
 
 const list = { type: "list" } as const;
@@ -135,13 +135,13 @@ describe("a live connection", () => {
 		await until(async () => !(await listed()).online);
 	});
 
-	it("ends at once for a device that is removed", async () => {
+	it("ends at once for a device that is removed", { timeout: 60_000 }, async () => {
 		const laptop = await newVault();
 		const phone = await add(laptop, "Phone");
 		const connected = listen(phone);
 		await until(() => connected.open);
 		await ask(laptop, "removeDevice", (await ask(laptop, "devices")).find(({ name }) => name === "Phone")!.id);
-		await until(() => connected.code === REMOVED);
+		await until(() => connected.code === REMOVED, UNTIL_CLOSED_MS);
 		expect((await call(phone, list)).status).toBe(401);
 		const again = listen(phone);
 		await until(() => again.refused === 401);

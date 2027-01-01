@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, inject, it } from "vitest";
 
 import { cleanUp, connectFolder, Folder, syncette } from "./syncette.ts";
-import { ask, link, newVault, paths, save, signIn, sleep, statusOnPage, until } from "./vault.ts";
+import { ask, link, newVault, paths, save, signIn, sleep, statusOnPage, until, UNTIL_CLOSED_MS } from "./vault.ts";
 
 afterAll(cleanUp);
 
@@ -340,14 +340,14 @@ describe.concurrent("watching", () => {
 		expect(b!.trash()).toEqual(["one\nfrom a\n"]);
 	});
 
-	it("lets nothing else sync the folder, and stops for good when the device is removed", async () => {
+	it("lets nothing else sync the folder, and stops for good when the device is removed", { timeout: 60_000 }, async () => {
 		const vault = await newVault();
 		const folder = await Folder.paired(vault, {}, "Laptop");
 		folder.watch();
 		await until(() => folder.log.includes("Connected"));
 		await expect(folder.sync()).rejects.toThrow(/Another syncette/);
 		await ask(vault, "removeDevice", (await ask(vault, "devices")).find(({ name }) => name === "Laptop")!.id);
-		await until(() => folder.exitCode === 3);
+		await until(() => folder.exitCode === 3, UNTIL_CLOSED_MS);
 	});
 
 	it("notices when the connection died without a word", { timeout: 75_000 }, async () => {

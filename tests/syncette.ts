@@ -24,7 +24,8 @@ export const syncette = (...args: string[]) => syncetteAt({}, ...args);
 /** Runs the program with `--json`, and returns what it printed and the code that it ended with. */
 export async function json(args: string[], { config = noServices, cwd = tmpdir(), input = "" }: { config?: string; cwd?: string; input?: string | undefined } = {}) {
 	const running = run(resolve(PROGRAM), [...args, "--json"], { env: env(config), cwd });
-	running.child.stdin?.end(input);
+	// Most commands read nothing, and can be done before this is written.
+	running.child.stdin?.on("error", () => {}).end(input);
 	const { stdout, code } = await running.then(
 		({ stdout }) => ({ stdout, code: 0 }),
 		(error: { stdout: string; code: number }) => error,
