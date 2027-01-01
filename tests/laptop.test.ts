@@ -43,7 +43,7 @@ describe.concurrent("what the server's page says", () => {
 
 		await save(vault, "new.md", "from elsewhere");
 		await until(async () => b.has("new.md") && (await status("Folder b")) === "Fully synced");
-		b.kill();
+		await b.kill();
 		await until(async () => (await status("Folder b")) === "Last synced just now");
 	});
 });
@@ -304,7 +304,7 @@ describe.concurrent("watching", () => {
 
 	it("merges what was changed while one of them was off", async () => {
 		const [a, b] = await watching(2, { "a.md": "one\ntwo\nthree\n" });
-		b!.kill();
+		await b!.kill();
 		a!.write("a.md", "ONE\ntwo\nthree\n");
 		b!.write("a.md", "one\ntwo\nTHREE\n");
 		await until(() => a!.log.includes("Sent a.md"));
@@ -356,7 +356,7 @@ describe.concurrent("watching", () => {
 		await save(vault, "a.md", "from another device");
 		await until(() => folder.has("a.md"), 60_000);
 		expect(folder.log).toContain("It stopped answering");
-		folder.kill();
+		await folder.kill();
 		for (const socket of open) socket.destroy();
 		router.close();
 	});

@@ -141,7 +141,7 @@ describe.concurrent("a large file", { timeout: 90_000 }, () => {
 		a.watch();
 		await until(() => up.chunks.PUT.length === 2);
 		await sleep(200);
-		a.kill();
+		await a.kill();
 		expect(await paths(vault)).toEqual([]);
 		up.gate = () => "pass";
 		await a.sync();
@@ -152,7 +152,7 @@ describe.concurrent("a large file", { timeout: 90_000 }, () => {
 		await until(() => down.chunks.GET.length === 2 && partials(b).length === 1 && statSync(b.full(`.syncette/partial/${partials(b)[0]}`)).size === 2 * CHUNK);
 		// Only half of it is here, so nothing shows in the folder.
 		expect(b.files()).toEqual({});
-		b.kill();
+		await b.kill();
 		down.gate = () => "pass";
 		await b.sync();
 		expect(down.chunks.GET).toEqual([0, 1, 2, 3]);

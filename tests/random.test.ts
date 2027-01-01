@@ -85,7 +85,7 @@ async function run(seed: number, all: string[]): Promise<void> {
 			folder.delete(path);
 		} else if (action >= 0.8) {
 			log(running.has(folder) ? "is killed" : "starts");
-			if (running.delete(folder)) folder.kill();
+			if (running.delete(folder)) await folder.kill();
 			else {
 				folder.watch();
 				running.add(folder);
@@ -94,7 +94,7 @@ async function run(seed: number, all: string[]): Promise<void> {
 		if (random() < 0.7) await sleep(random() * 400);
 	}
 
-	for (const folder of folders) folder.kill();
+	for (const folder of folders) await folder.kill();
 	await sleep(100);
 	const output: string[] = [];
 	for (let round = 0; round < 4; round++) for (const folder of folders) output.push(await folder.sync());

@@ -115,7 +115,7 @@ describe("what the server gets to see", () => {
 		await until(() => b.has("Axolotlfolder/Narwhalmoved.md") && !b.has("Capybaradeleted.md"));
 		b.write("Axolotlfolder/Narwhalmoved.md", "Xylophonetext\nWombatedit\nOcelotsecond\n");
 		await until(async () => (await a.sync(), a.read("Axolotlfolder/Narwhalmoved.md").includes("Ocelotsecond")));
-		b.kill();
+		await b.kill();
 
 		// What the server has, asked directly.
 		vault = a.access();

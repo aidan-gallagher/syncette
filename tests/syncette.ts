@@ -38,7 +38,7 @@ const everyFolder: Folder[] = [];
 /** Stops everything that a test file started, and removes its folders. */
 export function cleanUp(): void {
 	for (const folder of everyFolder) {
-		folder.kill();
+		void folder.kill();
 		rmSync(folder.path, { recursive: true, force: true });
 	}
 	rmSync(noServices, { recursive: true, force: true });
@@ -116,9 +116,13 @@ export class Folder {
 		return this.process?.exitCode;
 	}
 
-	/** Stops `watch` at once, as a power cut would. */
-	kill(): void {
-		this.process?.kill("SIGKILL");
+	/** Stops `watch` at once, as a power cut would. Resolves when it is gone, because until then it can still hold the folder. */
+	async kill(): Promise<void> {
+		const child = this.process;
 		this.process = undefined;
+		if (!child || child.exitCode !== null || child.signalCode !== null) return;
+		const gone = new Promise((resolve) => child.once("exit", resolve));
+		child.kill("SIGKILL");
+		await gone;
 	}
 }
