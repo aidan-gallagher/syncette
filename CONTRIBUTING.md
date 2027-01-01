@@ -50,7 +50,7 @@ cargo build --package syncette --target x86_64-linux-android
 
 ## Release it
 
-- **Server:** `npm run deploy`
+- **Server:** push to `main`. Cloudflare then builds and deploys it. Do not run `npm run deploy` for this: it makes a second server, called `syncette`
 - **Website:** `npm run deploy:site`
 - **Command and Android app:** set the new version in `Cargo.toml` and `android/app/build.gradle.kts`, and raise `versionCode` there by one. Run `cargo check`, so that `Cargo.lock` follows. Push that to `main`, then push a tag such as `v1.2.3`. GitHub Actions tests, builds and publishes them. Each push to `main` is tested and built too, but not published: the files are under **Artifacts** on that run.
 
