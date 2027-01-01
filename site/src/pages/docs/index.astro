@@ -8,7 +8,7 @@ import Docs from "../../layouts/Docs.astro";
 	<Cards cards={[{ name: "Cloudflare", about: "Runs in your own account.", logo: "cloudflare", link: "/docs/cloudflare/" }]} />
 
 	<h2>Connect your first device</h2>
-	<p>On your server’s page, press <b>New vault</b>. A vault is one folder that stays the same on all its devices. You get an invite for your first device, which can be a phone or a computer:</p>
+	<p>A vault is one folder that stays the same on all its devices. Start it on your first device, which can be a phone or a computer:</p>
 	<Cards
 		cards={[
 			{ name: "Linux", logo: "debian", link: "/docs/linux/" },
@@ -19,8 +19,8 @@ import Docs from "../../layouts/Docs.astro";
 	<h2>Add more devices</h2>
 	<p>Get the next invite from a device that is already connected:</p>
 	<ul>
-		<li><b>From your computer:</b> run <code>syncette add-device</code></li>
+		<li><b>From your computer:</b> run <code>syncette invite &lt;vault&gt;</code></li>
 		<li><b>From your phone:</b> press <b>Add a device</b> in the app</li>
 	</ul>
-	<p>Don’t press <b>New vault</b> again for this. That starts a separate vault, with none of your files.</p>
+	<p>Don’t start a new vault for this. That makes a separate vault, with none of your files.</p>
 </Docs>

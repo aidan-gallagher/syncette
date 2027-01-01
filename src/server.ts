@@ -2,7 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 
 import { Auth, encode } from "./auth.ts";
 import type { Invite } from "./auth.ts";
-import type { VaultSummary } from "./vault.ts";
+import { freeName } from "./vault.ts";
+import type { NewDevice, VaultSummary } from "./vault.ts";
 
 /** What the server knows about itself: the key it made, and which vaults it has. There is only one of these. */
 export class Owner extends DurableObject<Cloudflare.Env> {
@@ -25,14 +26,15 @@ export class Owner extends DurableObject<Cloudflare.Env> {
 	}
 
 	/** Starts a vault by invitation, with its first device. Returns undefined if the invitation was used before. */
-	async start(invite: Invite, name: string | null, device: string): Promise<{ vault: string; id: string } | undefined> {
+	async start(invite: Invite, wanted: string | null, device: string): Promise<(NewDevice & { vault: string; name: string | null }) | undefined> {
 		const { sql } = this.ctx.storage;
 		sql.exec("DELETE FROM used_invites WHERE expires < ?", Date.now());
 		const { rowsWritten } = sql.exec("INSERT OR IGNORE INTO used_invites VALUES (?, ?)", invite.id, invite.expires);
 		if (rowsWritten === 0) return undefined;
+		const name = wanted === null ? null : freeName(wanted, await Promise.all(this.ids().map((id) => this.ctx.exports.FileVault.getByName(id).vaultName())));
 		const vault = crypto.randomUUID();
 		this.addVault(vault);
-		return { vault, id: await this.ctx.exports.FileVault.getByName(vault).start(name, device) };
+		return { vault, name, ...(await this.ctx.exports.FileVault.getByName(vault).start(name, device)) };
 	}
 
 	/** Puts a vault on the list, unless it is there already. */
@@ -41,8 +43,11 @@ export class Owner extends DurableObject<Cloudflare.Env> {
 	}
 
 	async vaults(): Promise<VaultSummary[]> {
-		const ids = [...this.ctx.storage.sql.exec<{ id: string }>("SELECT id FROM vaults ORDER BY added, id")];
-		return await Promise.all(ids.map(({ id }) => this.ctx.exports.FileVault.getByName(id).summary()));
+		return await Promise.all(this.ids().map((id) => this.ctx.exports.FileVault.getByName(id).summary()));
+	}
+
+	private ids(): string[] {
+		return [...this.ctx.storage.sql.exec<{ id: string }>("SELECT id FROM vaults ORDER BY added, id")].map(({ id }) => id);
 	}
 
 	hasVault(id: string): boolean {

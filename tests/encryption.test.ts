@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { API } from "../src/protocol.ts";
 import type { FileInfo, Version } from "../src/protocol.ts";
 import { hashOf, newKey, openContent, openPath, prove, sealContent, sealPath } from "./crypt.ts";
-import { cleanUp, connectFolder, Folder, json, syncette } from "./syncette.ts";
+import { cleanUp, connectFolder, Folder, json, syncette, syncetteAt } from "./syncette.ts";
 import { ask, call, link, newVault, save, sleep, startInvite, until, upload, values } from "./vault.ts";
 import type { Connection } from "./vault.ts";
 
@@ -40,7 +40,7 @@ describe.concurrent("what somebody else sees on this computer", () => {
 		await save(vault, "\x1b[2Jevil\nname.md", "text");
 		const output = [
 			(await syncette("sync", folder.path)).stdout,
-			(await syncette("remove-device", "nobody", folder.path).catch((error: { stderr: string }) => ({ stdout: error.stderr }))).stdout,
+			(await syncetteAt({ cwd: folder.path }, "status")).stdout,
 		];
 		expect(output[0]).toContain("evil");
 		expect(output[1]).toContain("Fake line");
@@ -101,7 +101,7 @@ describe("what the server gets to see", () => {
 
 		// A second device, with an invite that the program made itself.
 		const b = new Folder();
-		const pairing = (await json(["add-device", a.path])).invite as string;
+		const pairing = (await json(["invite", a.access().vault], { cwd: a.path })).invite as string;
 		secrets.push(values(pairing).secret!);
 		await connectFolder(b, pairing);
 		b.watch();

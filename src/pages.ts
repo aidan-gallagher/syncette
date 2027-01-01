@@ -199,7 +199,7 @@ export const signInPage = (problem = "", status = 200) =>
 	<label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
 	<button class="main">Sign in</button>
 </form>
-<p class="small">You only need this to start a new vault. To add a device to a vault that you have, press <b>Add a device</b> in the app on a connected phone, or run <code>syncette add-device</code> on a connected computer.</p>
+<p class="small">You only need this to start a new vault. To add a device to a vault that you have, press <b>Add a device</b> in the app on a connected phone, or run <code>syncette invite</code> on a connected computer.</p>
 <p class="small">Forgot the password? Change the secret <code>ADMIN_PASSWORD</code> in the server's settings at Cloudflare. Your devices stay connected.</p>
 </div>`,
 		status,
@@ -241,7 +241,7 @@ function vaultCard({ id, name, devices, bytes }: VaultSummary): string {
 	</div></div>`;
 	// Only devices have the vault's key.
 	const last = devices.length === 1 ? " It is the last device, so nobody can open this vault any more." : "";
-	const remove = (device: DeviceSummary) => `<button name="remove" value="${device.id}" data-ask="Remove ${escape(device.name)}?${last}">Remove ${escape(device.name)}</button>`;
+	const remove = (device: DeviceSummary) => `<button name="remove" value="${device.id}" data-ask="Disconnect ${escape(device.name)}?${last}">Disconnect ${escape(device.name)}</button>`;
 	return `<li class="panel vault${devices.length > 3 ? " wide" : ""}">
 	<div class="sealed">${LOCK}<h2>${shown}</h2><span class="size"><small>Vault size</small>${size(bytes)}</span></div>
 	${devices.length > 0 ? picture : `<p class="small">No devices</p>`}

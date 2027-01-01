@@ -70,9 +70,14 @@ fn failed(message: impl Into<String>) -> Problem {
 	Problem::new("no_background", message)
 }
 
-fn units() -> Result<PathBuf> {
+/// Where programs keep their settings.
+pub fn settings() -> Result<PathBuf> {
 	let config = var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(var_os("HOME")?).join(".config")));
-	Ok(config.ok_or_else(|| failed("HOME is not set"))?.join("systemd/user"))
+	config.ok_or_else(|| failed("HOME is not set"))
+}
+
+fn units() -> Result<PathBuf> {
+	Ok(settings()?.join("systemd/user"))
 }
 
 /// The name of the service for one folder, which has its path in the way that `systemd-escape --path` writes it.

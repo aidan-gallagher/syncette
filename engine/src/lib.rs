@@ -6,6 +6,7 @@ mod folder;
 mod kind;
 mod live;
 mod merge;
+mod owner;
 mod report;
 mod rules;
 mod server;
@@ -16,6 +17,7 @@ mod vault;
 mod watch;
 
 pub use error::Error;
+pub use owner::{DeviceInfo, Owner, VaultInfo};
 pub use report::{Report, plain};
 pub use server::Device;
 pub use vault::{Connection, Controls, Joined, Place, Vault, connect, disconnect, is_syncing, waiting};

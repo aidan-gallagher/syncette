@@ -56,6 +56,8 @@ export interface Calls {
 	invite: { request: string; result: string };
 	/** Says that the device has everything, with all versions of its files added up. That is the same number only if nothing is missing, because versions only go up. `total` is null if something is still on its way or cannot sync, and `stuck` says that some files cannot. */
 	synced: { request: { total: number | null; stuck: boolean; kind: Kind }; result: null };
+	/** The vault's name. Null for one that was started without. */
+	name: { request: undefined; result: string | null };
 	devices: { request: undefined; result: Device[] };
 	removeDevice: { request: string; result: null };
 	/** The numbers of the chunks that the server has of the large content with this hash, or null if it has all of it. */
@@ -67,6 +69,8 @@ export type CallReply = { result: unknown } | { error: string };
 
 /** The number changes when clients can no longer talk to the server. */
 export const API = "/v4/vaults";
+/** What the server's owner can do, for programs. Starts with a login, and the rest needs the token that it gives. */
+export const OWNER_API = "/v4/server";
 /** The code a WebSocket is closed with when its device is removed. */
 export const REMOVED = 4001;
 

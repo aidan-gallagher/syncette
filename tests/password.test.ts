@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { startServer } from "./server.ts";
+import { OWNER_API } from "../src/protocol.ts";
+import { PASSWORD, startServer } from "./server.ts";
 import { add, ask, call, newVault, post, read, signIn } from "./vault.ts";
 
 const list = { type: "list" } as const;
@@ -46,9 +47,15 @@ it("leaves the choice of password to the owner", async () => {
 });
 
 it("signs everybody out when the password changes", { timeout: 60_000 }, async () => {
-	const cookie = await signIn(await start());
-	expect(await read(await start(), cookie)).toContain("New vault");
-	const origin = await start({ password: "another password" });
+	let origin = await start();
+	const cookie = await signIn(origin);
+	const { token } = (await (await fetch(`${origin}${OWNER_API}/login`, { method: "POST", body: JSON.stringify({ password: PASSWORD }) })).json()) as { token: string };
+	const vaults = async () => (await fetch(`${origin}${OWNER_API}/vaults`, { headers: { Authorization: `Bearer ${token}` } })).status;
+	origin = await start();
+	expect(await read(origin, cookie)).toContain("New vault");
+	expect(await vaults()).toBe(200);
+	origin = await start({ password: "another password" });
+	expect(await vaults()).toBe(401);
 	expect(await read(origin, cookie)).toContain("Sign in");
 	await expect(signIn(origin)).rejects.toThrow("401");
 	await signIn(origin, "another password");

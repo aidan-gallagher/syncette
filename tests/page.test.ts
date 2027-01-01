@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, inject, it } from "vitest";
 import { WebSocket } from "ws";
 
-import { API, CHECKSUM, REMOVED } from "../src/protocol.ts";
+import { API, CHECKSUM, OWNER_API, REMOVED } from "../src/protocol.ts";
 import { hashOf, sealContent, sha256 } from "./crypt.ts";
 import { PASSWORD, startServer, withSetting } from "./server.ts";
 import { add, ask, call, create, download, invite, join, newVault, post, read, save, signIn, startInvite, upload, values } from "./vault.ts";
@@ -177,6 +177,39 @@ describe("a server of its own", () => {
 			});
 		expect(keys).toEqual([expect.stringContaining(other.vault)]);
 		rmSync(folder, { recursive: true });
+	});
+
+	it("lets programs in with a token of their own", async () => {
+		const origin = await start();
+		const ask = (path: string, token: string, method = "GET") => fetch(`${origin}${OWNER_API}${path}`, { method, headers: { Authorization: `Bearer ${token}` } });
+		const login = (password: string) => fetch(`${origin}${OWNER_API}/login`, { method: "POST", body: JSON.stringify({ password }) });
+		const notes = await newVault(origin, "Notes");
+		expect((await login("wrong")).status).toBe(403);
+		const { token } = (await (await login(PASSWORD)).json()) as { token: string };
+		const session = (await signIn(origin)).split("=")[1]!;
+		for (const wrong of ["", "x", `${token}x`, notes.token, session, session.split(".")[1]!]) {
+			expect((await ask("/vaults", wrong)).status).toBe(401);
+			expect((await ask("/vaults", wrong, "POST")).status).toBe(401);
+			expect((await ask(`/vaults/${notes.vault}`, wrong, "DELETE")).status).toBe(401);
+		}
+		expect(await (await ask("/vaults", token)).json()).toMatchObject({ vaults: [{ id: notes.vault, name: "Notes", devices: [{ name: "First device" }] }] });
+		for (const [path, method] of [["/vaults/x", "DELETE"], [`/vaults/${notes.vault}/x`, "DELETE"], [`/vaults/${notes.vault}/devices/x/y`, "DELETE"], ["/x", "GET"], [`/vaults/${notes.vault}`, "GET"]]) {
+			expect((await ask(path!, token, method)).status, path).toBe(404);
+		}
+		expect((await call(notes, { type: "list" })).status).toBe(200);
+		expect((await ask(`/vaults/${notes.vault}`, token, "DELETE")).status).toBe(200);
+		expect((await call(notes, { type: "list" })).status).toBe(401);
+
+		for (let i = 0; i < 12; i++) await login("guess");
+		expect((await login(PASSWORD)).status).toBe(429);
+		// Who is in already stays in.
+		expect((await ask("/vaults", token)).status).toBe(200);
+	});
+
+	it("gives each vault a name of its own", async () => {
+		const origin = await start();
+		for (const name of ["Notes", "notes", "Notes"]) await newVault(origin, name);
+		expect([...(await read(origin, await signIn(origin))).matchAll(/<h2>([^<]+)</g)].map(([, name]) => name)).toEqual(["Notes", "notes 2", "Notes 3"]);
 	});
 
 	it("slows down who guesses the password", async () => {

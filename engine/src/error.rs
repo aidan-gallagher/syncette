@@ -8,6 +8,8 @@ pub enum Error {
 	Offline(String),
 	/// This device was removed from the vault. Trying again does not help.
 	Removed,
+	/// This computer has no login on the server, or the password changed since.
+	LoggedOut,
 	/// What was given is not a complete invite.
 	NotAnInvite,
 	/// The folder does not belong to a vault yet.
@@ -34,6 +36,7 @@ impl fmt::Display for Error {
 			// The system's number for the error means nothing to most people.
 			Self::Offline(why) => write!(f, "Cannot reach the server: {}", why.split(" (os error").next().unwrap_or(why)),
 			Self::Removed => write!(f, "This device was removed from the vault. To connect it again, get a new invite from another device"),
+			Self::LoggedOut => write!(f, "This computer is not logged in to the server"),
 			Self::NotAnInvite => write!(f, "This is not a complete invite"),
 			Self::NotConnected(folder) => write!(f, "{} is not connected yet", folder.display()),
 			Self::AlreadyConnected(folder) => write!(f, "{} is connected already", folder.display()),

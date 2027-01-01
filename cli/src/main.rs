@@ -1,5 +1,6 @@
 //! The `syncette` command.
 
+mod login;
 mod problem;
 mod service;
 mod status;
@@ -11,13 +12,13 @@ use std::path::{Path, PathBuf, absolute};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use syncette_engine::{Connection, Device, Error, Look as Watching, Place, Report, Vault, connect, disconnect, plain};
+use syncette_engine::{Connection, Error, Look as Watching, Owner, Place, Report, Vault, connect, disconnect, plain};
 use qrcode::QrCode;
 use qrcode::render::unicode::Dense1x2;
 use serde_json::{Value, json};
 
 use problem::{Problem, Result};
-use status::{Look, Notes};
+use status::{Look, Notes, Overview};
 
 /// Says that starting again does not help. The background service then stays off.
 const DO_NOT_RESTART: u8 = 3;
@@ -27,33 +28,35 @@ Keep a folder synced between your devices
 
 Usage: syncette <command> [--json]
 
-  connect <folder> <invite>  Keep this folder in sync, from now on
-  disconnect <folder>        Stop syncing here. Your files stay
-  add-device                 Show an invite for a phone or another computer
-  remove-device <name>       Cut off a lost or old device
-  status                     Is it working? Lists your folders and devices
+  login <server>               Log in to your server, once per computer
+  status                       Is it working? Lists your vaults and devices
+  create <folder>              Start a vault from this folder, and keep it in sync
+  invite <vault>               Show an invite for a phone or another computer
+  connect <folder> <invite>    Keep this folder in sync with a vault that you have
+  disconnect <vault> <device>  Stop syncing a vault on a device. Its files stay
+  delete <vault>               Delete a vault from the server. Devices keep their files
+
+Syncing needs no login. Starting and deleting vaults does, and so does disconnecting another device.
 
 Options:
   --json         Print the result as JSON, for scripts and agents
   -h, --help     Print help, also for one command
   -V, --version  Print the version
-
-An invite for a new vault comes from your server's page. Open its address in a browser.
 ";
 
 const INVITES: &str = "\
-An invite works once:
-  For a new vault            Open your server's address in a browser, and press New vault
-  For a vault that you have  Run \"syncette add-device\" on a computer that is connected";
+An invite works once. To get one, run \"syncette invite <vault>\" on a computer that is connected";
 
 const STATES: &str = "\
-With --json, each folder has a \"state\":
+With --json, \"folders\" has what is on this computer, and \"server\" has every vault, or null without a login.
+
+Each folder has a \"state\":
   synced         Everything is in sync
   syncing        Changes are on their way. \"waiting\" counts those that are not sent yet
   problems       Everything is in sync, except the files in \"problems\"
   offline        The server cannot be reached. It is tried again
   stopped        The folder does not sync in the background
-  removed        Another device removed this one
+  removed        This computer was disconnected from elsewhere, or the vault was deleted
   not_connected  The folder has no vault
   missing        The folder is gone
 
@@ -72,37 +75,56 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-	/// Keep a folder in sync, from now on
-	#[command(after_help = INVITES)]
-	Connect {
-		/// The folder to sync. Created if it does not exist
+	/// Log in to your server, once per computer. Keeps a key, and not your password
+	Login {
+		/// Your server's address
+		server: String,
+	},
+	/// Show whether your folders are in sync, and your vaults with their devices
+	#[command(after_help = STATES)]
+	Status,
+	/// Start a vault from a folder, and keep it in sync. Needs a login
+	Create {
+		/// The folder to sync. Created if it does not exist. The vault gets its name
 		folder: PathBuf,
-		/// Asked for if you leave it out. Not needed for a folder that is connected
-		invite: Option<String>,
-		/// What to call this device in the list of devices [default: the computer's name]
+		/// What to call this device [default: the computer's name]
 		#[arg(long)]
 		name: Option<String>,
 		/// Sync only once
 		#[arg(long, hide = true)]
 		no_background: bool,
 	},
-	/// Stop syncing a folder on this computer. Your files stay in it
-	Disconnect { folder: PathBuf },
 	/// Show an invite for a phone or another computer. It works once, within ten minutes
-	AddDevice {
-		/// Needed only if several folders are connected
-		folder: Option<PathBuf>,
-	},
-	/// Cut off a lost or old device. It keeps the files that it already has
-	RemoveDevice {
+	Invite {
 		/// The name or ID that "syncette status" shows
-		name: String,
-		/// Needed only if several folders are connected
-		folder: Option<PathBuf>,
+		vault: String,
 	},
-	/// Show whether your folders are in sync, and which devices they are on
-	#[command(after_help = STATES)]
-	Status,
+	/// Keep a folder in sync with a vault, from now on
+	#[command(after_help = INVITES)]
+	Connect {
+		/// The folder to sync. Created if it does not exist
+		folder: PathBuf,
+		/// Asked for if you leave it out. Not needed for a folder that is connected
+		invite: Option<String>,
+		/// What to call this device [default: the computer's name]
+		#[arg(long)]
+		name: Option<String>,
+		/// Sync only once
+		#[arg(long, hide = true)]
+		no_background: bool,
+	},
+	/// Stop syncing a vault on a device, this one or another. Its files stay. Another device needs a login
+	Disconnect {
+		/// The name or ID that "syncette status" shows
+		vault: String,
+		/// The name or ID that "syncette status" shows
+		device: String,
+	},
+	/// Delete a vault from the server, for good. Your devices keep their files. Needs a login
+	Delete {
+		/// The name or ID that "syncette status" shows
+		vault: String,
+	},
 	/// Sync a folder once. For folders that do not sync in the background
 	#[command(hide = true)]
 	Sync { folder: PathBuf },
@@ -158,9 +180,14 @@ fn run(Cli { command, json }: Cli) -> Result<Answer> {
 			}
 			connect_folder(&full(&folder)?, invite, &name.unwrap_or_else(computer), !no_background, json)
 		}
-		Some(Command::Disconnect { folder }) => disconnect_folder(&full(&folder)?),
-		Some(Command::AddDevice { folder }) => add_device(&find_folder(folder)?),
-		Some(Command::RemoveDevice { name, folder }) => remove_device(&name, &find_folder(folder)?),
+		Some(Command::Login { server }) => {
+			let owner = login::log_in(&server)?;
+			Ok(Answer { text: format!("Logged in to {}", owner.server()), json: json!({ "server": owner.server() }) })
+		}
+		Some(Command::Create { folder, name, no_background }) => create(&full(&folder)?, &name.unwrap_or_else(computer), !no_background, json),
+		Some(Command::Invite { vault }) => invite_device(&vault),
+		Some(Command::Disconnect { vault, device }) => disconnect_device(&vault, &device),
+		Some(Command::Delete { vault }) => delete(&vault),
 		Some(Command::Status) => Ok(show_status()),
 		Some(Command::Sync { folder }) => sync(&full(&folder)?, json),
 		Some(Command::Watch { folder }) => watch(&full(&folder)?),
@@ -169,6 +196,20 @@ fn run(Cli { command, json }: Cli) -> Result<Answer> {
 
 fn is_address(folder: &Path) -> bool {
 	folder.to_string_lossy().contains("://")
+}
+
+/// Starts a vault with an invite of its own, because that is how every device begins.
+fn create(folder: &Path, name: &str, in_background: bool, is_json: bool) -> Result<Answer> {
+	let owner = owner()?;
+	match Connection::open(&Place::new(folder)) {
+		Err(Error::NotConnected(_)) => connect_folder(folder, Some(owner.new_vault()?), name, in_background, is_json),
+		Ok(_) => Err(Error::AlreadyConnected(folder.to_owned()).into()),
+		Err(error) => Err(error.into()),
+	}
+}
+
+fn owner() -> Result<Owner> {
+	login::saved().ok_or_else(|| Error::LoggedOut.into())
 }
 
 fn connect_folder(folder: &Path, invite: Option<String>, name: &str, in_background: bool, is_json: bool) -> Result<Answer> {
@@ -215,7 +256,7 @@ fn connect_folder(folder: &Path, invite: Option<String>, name: &str, in_backgrou
 		text += "\nTo keep it in sync when you are logged out too, as on a server, run: sudo loginctl enable-linger $USER\n";
 	}
 	if joined.is_some() && in_background {
-		text += "\nTo add a phone or another computer, run: syncette add-device\n";
+		text += &format!("\nTo add a phone or another computer, run: syncette invite {}\n", quoted(&Here::at(folder).vault));
 	}
 	let json = json!({
 		"path": folder,
@@ -258,77 +299,162 @@ fn sync_once(folder: &Path, is_quiet: bool) -> std::result::Result<BTreeMap<Stri
 	Ok(vault.problems().clone())
 }
 
-fn add_device(folder: &Path) -> Result<Answer> {
-	let invite = Connection::open(&Place::new(folder))?.invite()?;
+fn invite_device(vault: &str) -> Result<Answer> {
+	let here: Vec<_> = Here::all().into_iter().filter(|here| is_meant(vault, &here.vault, here.vault_id.as_deref())).collect();
+	let Some(first) = here.first() else {
+		return Err(Problem::new("not_connected", format!("This computer is not connected to {vault}, so it cannot invite to it"))
+			.next("Run this on a computer that is connected, or press Add a device in the app on a phone. \"syncette status\" shows your vaults"));
+	};
+	if here.iter().any(|other| other.vault_id != first.vault_id) {
+		return Err(several("vault", vault, here.iter().filter_map(|here| here.vault_id.clone())));
+	}
+	let invite = Connection::open(&Place::new(&first.folder))?.invite()?;
 	let code = QrCode::new(&invite).map_err(|error| Problem::new("failed", error.to_string()))?.render::<Dense1x2>().build();
 	let command = format!("syncette connect ~/my-folder {invite}");
 	let text = format!(
-		"{code}\nThis connects one more device to the files in {}.\n\nOn a phone, scan this in the Syncette app.\nOn a computer, run this, with your own folder:\n\n  {command}\n\nIt works once, within ten minutes. Anyone who has it can read your files, so do not share it.",
-		short(folder)
+		"{code}\nThis connects one more device to {}.\n\nOn a phone, scan this in the Syncette app.\nOn a computer, run this, with your own folder:\n\n  {command}\n\nIt works once, within ten minutes. Anyone who has it can read your files, so do not share it.",
+		first.vault
 	);
-	Ok(Answer { text, json: json!({ "path": folder, "invite": invite, "command": command, "validForSeconds": 600 }) })
+	Ok(Answer { text, json: json!({ "vault": first.vault, "path": first.folder, "invite": invite, "command": command, "validForSeconds": 600 }) })
 }
 
-fn disconnect_folder(folder: &Path) -> Result<Answer> {
+/// A folder on this computer, with the names by which people point at it.
+struct Here {
+	folder: PathBuf,
+	vault: String,
+	/// Nothing if the folder is gone, and what was known about it too.
+	vault_id: Option<String>,
+	device: String,
+	device_id: Option<String>,
+}
+
+impl Here {
+	fn at(folder: &Path) -> Self {
+		let connection = Connection::open(&Place::new(folder)).ok();
+		// Without a better one, it is what a new vault and a new device would be called.
+		let (vault, device) = connection.as_ref().and_then(|connection| connection.names().ok()).unwrap_or_else(|| {
+			let name = folder.file_name().unwrap_or(folder.as_os_str());
+			(name.to_string_lossy().into_owned(), computer())
+		});
+		let (vault_id, device_id) = connection.map(|connection| (connection.vault().to_owned(), connection.device().to_owned())).unzip();
+		Self { folder: folder.to_owned(), vault, vault_id, device, device_id }
+	}
+
+	fn all() -> Vec<Self> {
+		known_folders().iter().map(|folder| Self::at(folder)).collect()
+	}
+}
+
+/// Whether somebody who typed this means the one with this name or ID.
+fn is_meant(typed: &str, name: &str, id: Option<&str>) -> bool {
+	id == Some(typed) || name.to_lowercase() == typed.to_lowercase()
+}
+
+fn several(what: &str, typed: &str, ids: impl Iterator<Item = String>) -> Problem {
+	let code = if what == "vault" { "which_vault" } else { "which_device" };
+	Problem::new(code, format!("There is more than one {what} called {typed}")).next(format!("Use an ID instead: {}", ids.collect::<Vec<_>>().join(", ")))
+}
+
+/// The one thing in a list that somebody means.
+fn find<'a, T>(what: &str, typed: &str, all: &'a [T], of: impl Fn(&T) -> (String, String)) -> Result<&'a T> {
+	match all.iter().filter(|one| is_meant(typed, &of(one).0, Some(&of(one).1))).collect::<Vec<_>>()[..] {
+		[one] => Ok(one),
+		[] => {
+			let code = if what == "vault" { "no_such_vault" } else { "no_such_device" };
+			let names: Vec<_> = all.iter().map(|one| of(one).0).collect();
+			Err(Problem::new(code, format!("There is no {what} called {typed}")).next(if names.is_empty() { format!("There is no {what} at all") } else { format!("There is: {}", names.join(", ")) }))
+		}
+		ref many => Err(several(what, typed, many.iter().map(|one| of(one).1))),
+	}
+}
+
+const fn name_of(name: &Option<String>) -> &str {
+	match name {
+		Some(name) => name.as_str(),
+		None => "Unnamed vault",
+	}
+}
+
+/// Only devices have the key.
+const LAST_DEVICE: &str = "\nIt was the last device, so nobody can open this vault any more";
+
+/// On this computer, that also stops syncing and forgets the key. Nothing can do that on another device.
+fn disconnect_device(vault: &str, device: &str) -> Result<Answer> {
+	let here: Vec<_> = Here::all().into_iter().filter(|here| is_meant(vault, &here.vault, here.vault_id.as_deref()) && is_meant(device, &here.device, here.device_id.as_deref())).collect();
+	match &here[..] {
+		[here] => return disconnect_folder(here),
+		[] => {}
+		many => return Err(several("vault", vault, many.iter().filter_map(|here| here.vault_id.clone()))),
+	}
+	let owner = login::saved().ok_or_else(|| {
+		Problem::new("logged_out", format!("{device} in {vault} is not this computer, and another device needs a login")).next("Run \"syncette login <server>\" first. \"syncette status\" shows what is on this computer")
+	})?;
+	let vaults = owner.vaults()?;
+	let vault = find("vault", vault, &vaults, |vault| (name_of(&vault.name).into(), vault.id.clone()))?;
+	let device = find("device", device, &vault.devices, |device| (device.name.clone(), device.id.clone()))?;
+	owner.disconnect(&vault.id, &device.id)?;
+	let name = name_of(&vault.name);
+	let mut text = format!("Disconnected {} from {name}. It keeps the files that it already has", device.name);
+	if vault.devices.len() == 1 {
+		text += LAST_DEVICE;
+	}
+	let others: Vec<_> = vaults.iter().filter(|other| other.id != vault.id && other.devices.iter().any(|other| other.name == device.name)).map(|other| name_of(&other.name)).collect();
+	if !others.is_empty() {
+		text += &format!("\n{} is also in: {}", device.name, others.join(", "));
+	}
+	let json = json!({ "vault": name, "vaultId": vault.id, "device": device.name, "deviceId": device.id, "thisComputer": false, "alsoIn": others });
+	Ok(Answer { text, json })
+}
+
+fn delete(vault: &str) -> Result<Answer> {
+	let owner = owner()?;
+	let vaults = owner.vaults()?;
+	let vault = find("vault", vault, &vaults, |vault| (name_of(&vault.name).into(), vault.id.clone()))?;
+	owner.delete(&vault.id)?;
+	// Otherwise the folder would go on about a vault that is gone.
+	for here in Here::all().iter().filter(|here| here.vault_id.as_ref() == Some(&vault.id)) {
+		disconnect_folder(here)?;
+	}
+	let name = name_of(&vault.name);
+	Ok(Answer { text: format!("Deleted {name} from the server. Your devices keep their files"), json: json!({ "deleted": { "name": name, "id": vault.id } }) })
+}
+
+fn disconnect_folder(here: &Here) -> Result<Answer> {
+	let folder = &here.folder;
 	let place = Place::new(folder);
 	let mut answer = Answer {
 		text: format!("{} does not sync any more. Your files are still in it", short(folder)),
-		json: json!({ "path": folder, "state": "not_connected" }),
+		json: json!({ "vault": here.vault, "vaultId": here.vault_id, "device": here.device, "deviceId": here.device_id, "thisComputer": true, "path": folder, "state": "not_connected" }),
 	};
 	let connection = match Connection::open(&place) {
 		// The folder may be gone, or have been connected before.
-		Err(Error::NotConnected(_)) if service::folders().iter().any(|other| other == folder) => {
+		Err(Error::NotConnected(_)) if service::folders().contains(folder) => {
 			service::stop(folder)?;
 			return Ok(answer);
 		}
 		connection => connection?,
 	};
-	let is_offline = match connection.devices() {
-		Ok(_) | Err(Error::Removed) => false,
-		Err(Error::Offline(_)) => true,
+	let (is_offline, is_last) = match connection.devices() {
+		Ok(devices) => (false, devices.len() == 1),
+		Err(Error::Removed) => (false, false),
+		Err(Error::Offline(_)) => (true, false),
 		Err(error) => return Err(error.into()),
 	};
 	service::stop(folder)?;
 	Notes::forget(folder);
 	disconnect(&place, is_offline)?;
+	if is_last {
+		answer.text += LAST_DEVICE;
+	}
 	if is_offline {
-		answer.text += "\nThe server cannot be reached, so this computer stays in the list of devices";
+		answer.text += "\nThe server cannot be reached, so this computer stays in the list of devices. To take it off later, log in and run this again";
 	}
 	Ok(answer)
 }
 
-fn remove_device(name: &str, folder: &Path) -> Result<Answer> {
-	let connection = Connection::open(&Place::new(folder))?;
-	let devices = connection.devices()?;
-	let is_meant = |device: &&Device| device.id == name || device.name.to_lowercase() == name.to_lowercase();
-	let device = match devices.iter().filter(is_meant).collect::<Vec<_>>()[..] {
-		[device] => device,
-		[] => {
-			let names: Vec<_> = devices.iter().map(|device| device.name.as_str()).collect();
-			return Err(Problem::new("no_such_device", format!("There is no device called {name}")).next(format!("Your devices: {}", names.join(", "))));
-		}
-		ref several => {
-			let ids: Vec<_> = several.iter().map(|device| device.id.as_str()).collect();
-			return Err(Problem::new("which_device", format!("Several devices are called {name}")).next(format!("Use an ID instead: {}", ids.join(", "))));
-		}
-	};
-	if device.id == connection.device() {
-		return Err(Problem::new("this_device", "That is this computer").next(format!("Run \"syncette disconnect {}\" instead", shell(folder))));
-	}
-	connection.remove_device(&device.id)?;
-	Ok(Answer {
-		text: format!("Removed {}. It keeps the files that it already has", device.name),
-		json: json!({ "removed": { "name": device.name, "id": device.id } }),
-	})
-}
-
 fn show_status() -> Answer {
-	let looks: Vec<_> = known_folders().iter().map(|folder| Look::at(folder)).collect();
-	let mut text = looks.iter().map(Look::to_text).collect::<Vec<_>>().join("\n");
-	if looks.is_empty() {
-		text = "No folder is connected yet. To connect one, run:\n\n  syncette connect <folder> <invite>\n".into();
-	}
-	Answer { text, json: json!({ "folders": looks.iter().map(Look::to_json).collect::<Vec<_>>() }) }
+	let overview = Overview { here: known_folders().iter().map(|folder| Look::at(folder)).collect(), server: login::saved().map(|owner| (owner.server().to_owned(), owner.vaults())) };
+	Answer { text: overview.to_text(), json: overview.to_json() }
 }
 
 fn watch(folder: &Path) -> Result<Answer> {
@@ -357,25 +483,6 @@ fn folder_here() -> Option<PathBuf> {
 	current_dir().ok()?.ancestors().find(|folder| Connection::open(&Place::new(folder)).is_ok()).map(Path::to_owned)
 }
 
-/// Most people have one folder, so they should not have to name it.
-fn find_folder(given: Option<PathBuf>) -> Result<PathBuf> {
-	if let Some(folder) = given {
-		return full(&folder);
-	}
-	if let Some(folder) = folder_here() {
-		return Ok(folder);
-	}
-	match &service::folders()[..] {
-		[folder] => Ok(folder.clone()),
-		[] => Err(Problem::new("not_connected", "No folder on this computer is connected")
-			.next("Run this on a computer that is connected. To connect a folder here, run \"syncette connect <folder> <invite>\"")),
-		several => {
-			let names: Vec<_> = several.iter().map(|folder| shell(folder)).collect();
-			Err(Problem::new("which_folder", "Several folders are connected").next(format!("Add one of these to the command: {}", names.join(", "))))
-		}
-	}
-}
-
 /// The background service needs the whole path. A folder that does not exist yet has no other.
 fn full(folder: &Path) -> Result<PathBuf> {
 	folder.canonicalize().or_else(|_| absolute(folder)).map_err(|error| Problem::new("failed", format!("{}: {error}", folder.display())))
@@ -399,6 +506,12 @@ fn shell(path: &Path) -> String {
 	let (home, rest) = short.strip_prefix("~/").map_or(("", &short[..]), |rest| ("~/", rest));
 	let is_plain = rest.chars().all(|letter| letter.is_alphanumeric() || "/._-+,:@%".contains(letter));
 	if is_plain { short } else { format!("{home}'{}'", rest.replace('\'', r"'\''")) }
+}
+
+/// A name to copy into a command.
+fn quoted(name: &str) -> String {
+	let is_plain = !name.is_empty() && name.chars().all(|letter| letter.is_alphanumeric() || "._-+,:@%".contains(letter));
+	if is_plain { name.into() } else { format!("'{}'", name.replace('\'', r"'\''")) }
 }
 
 #[cfg(test)]

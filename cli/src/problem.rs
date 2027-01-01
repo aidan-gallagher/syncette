@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::shell;
 
-const WHERE_FROM: &str = "For a new vault, open your server's address in a browser, and press New vault. For a vault that you have, run \"syncette add-device\" on a computer that is connected";
+const WHERE_FROM: &str = "For a new vault, run \"syncette create <folder>\" instead. For a vault that you have, run \"syncette invite <vault>\" on a computer that is connected";
 
 pub type Result<T> = std::result::Result<T, Problem>;
 
@@ -59,24 +59,33 @@ impl Problem {
 /// What people type when they have not read the help yet.
 fn likely(typed: &str) -> Option<&'static str> {
 	Some(match typed {
-		"add" | "create" | "folder" | "init" | "install" | "join" | "login" | "pair" | "resume" | "setup" | "start" | "up" => "connect <folder> <invite>",
-		"add-phone" | "device" | "invite" | "link" | "qr" => "add-device",
-		"revoke" => "remove-device <name>",
-		"down" | "leave" | "pause" | "remove" | "stop" | "uninstall" | "unlink" => "disconnect <folder>",
-		"check" | "devices" | "info" | "list" | "log" | "ls" | "ps" => "status",
+		"auth" | "log-in" | "server" | "signin" => "login <server>",
+		"init" | "new" | "new-vault" | "setup" | "start" => "create <folder>",
+		"folder" | "join" | "pair" | "resume" | "up" => "connect <folder> <invite>",
+		"add" | "add-device" | "add-phone" | "device" | "link" | "qr" => "invite <vault>",
+		"down" | "leave" | "pause" | "remove" | "remove-device" | "revoke" | "stop" | "unlink" => "disconnect <vault> <device>",
+		"delete-vault" | "destroy" | "rm" => "delete <vault>",
+		"check" | "devices" | "info" | "list" | "log" | "ls" | "ps" | "vaults" => "status",
 		_ => return None,
 	})
 }
 
 impl From<Error> for Problem {
 	fn from(error: Error) -> Self {
+		Self::from(&error)
+	}
+}
+
+impl From<&Error> for Problem {
+	fn from(error: &Error) -> Self {
 		let message = error.to_string();
-		let (code, next) = match &error {
+		let (code, next) = match error {
 			Error::Offline(_) => ("offline", None),
-			Error::Removed => ("removed", Some("Run \"syncette add-device\" on a computer that is connected, and the command that it shows here".into())),
+			Error::Removed => ("removed", Some("Run \"syncette invite <vault>\" on a computer that is connected, and the command that it shows here".into())),
+			Error::LoggedOut => ("logged_out", Some("Run \"syncette login <server>\", with your server's address".into())),
 			Error::NotAnInvite => ("not_an_invite", Some(WHERE_FROM.into())),
 			Error::NotConnected(folder) => ("not_connected", Some(format!("Run \"syncette connect {} <invite>\". {WHERE_FROM}", shell(folder)))),
-			Error::AlreadyConnected(folder) => ("already_connected", Some(format!("To connect it to something else, run \"syncette disconnect {}\" first", shell(folder)))),
+			Error::AlreadyConnected(_) => ("already_connected", Some("To connect it to something else, run \"syncette disconnect <vault> <device>\" first. \"syncette status\" shows both names".into())),
 			Error::Busy(_) => ("busy", None),
 			Error::Refused(_) => ("refused", None),
 			Error::Local(_) => ("failed", None),

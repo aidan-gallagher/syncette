@@ -48,6 +48,7 @@ impl State {
 		db.pragma_update(None, "synchronous", "NORMAL")?;
 		db.execute_batch(
 			"CREATE TABLE IF NOT EXISTS access (server TEXT NOT NULL, vault TEXT NOT NULL, token TEXT NOT NULL, key BLOB NOT NULL);
+			CREATE TABLE IF NOT EXISTS names (vault TEXT NOT NULL, device TEXT NOT NULL);
 			CREATE TABLE IF NOT EXISTS files (
 				id TEXT PRIMARY KEY, path TEXT NOT NULL, agreed_path TEXT NOT NULL, version INTEGER NOT NULL, hash TEXT,
 				size INTEGER, modified INTEGER, changed INTEGER, inode INTEGER, seen_hash TEXT, sent TEXT
@@ -93,6 +94,17 @@ impl State {
 		}
 		self.db.execute("DELETE FROM access", [])?;
 		self.db.execute("INSERT INTO access VALUES (?, ?, ?, ?)", params![access.server, access.vault, access.token, access.crypt.bytes()])?;
+		Ok(())
+	}
+
+	/// What the vault is called, and this device in it.
+	pub fn names(&self) -> Result<Option<(String, String)>> {
+		Ok(self.db.query_row("SELECT vault, device FROM names", [], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
+	}
+
+	pub fn set_names(&self, vault: &str, device: &str) -> Result<()> {
+		self.db.execute("DELETE FROM names", [])?;
+		self.db.execute("INSERT INTO names VALUES (?, ?)", [vault, device])?;
 		Ok(())
 	}
 

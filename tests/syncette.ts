@@ -18,11 +18,14 @@ const noServices = mkdtempSync(join(tmpdir(), "syncette-config-"));
 
 const run = promisify(execFile);
 
-export const syncette = (...args: string[]) => run(PROGRAM, args, { env: env(noServices) });
+export const syncetteAt = ({ config = noServices, cwd = tmpdir() }, ...args: string[]) => run(resolve(PROGRAM), args, { env: env(config), cwd });
+export const syncette = (...args: string[]) => syncetteAt({}, ...args);
 
 /** Runs the program with `--json`, and returns what it printed and the code that it ended with. */
-export async function json(args: string[], { config = noServices, cwd = tmpdir() } = {}) {
-	const { stdout, code } = await run(resolve(PROGRAM), [...args, "--json"], { env: env(config), cwd }).then(
+export async function json(args: string[], { config = noServices, cwd = tmpdir(), input = "" }: { config?: string; cwd?: string; input?: string | undefined } = {}) {
+	const running = run(resolve(PROGRAM), [...args, "--json"], { env: env(config), cwd });
+	running.child.stdin?.end(input);
+	const { stdout, code } = await running.then(
 		({ stdout }) => ({ stdout, code: 0 }),
 		(error: { stdout: string; code: number }) => error,
 	);

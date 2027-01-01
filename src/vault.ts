@@ -50,6 +50,12 @@ export interface VaultSummary {
 	bytes: number;
 }
 
+export interface NewDevice {
+	id: string;
+	/** What it is called from now on. */
+	device: string;
+}
+
 /** One vault: the list of its files, and the devices that may open it. Callers have to check a device's token first. */
 export class FileVault extends DurableObject<Cloudflare.Env> {
 	/** Resolves once the bucket has removed what it was last asked to. */
@@ -89,13 +95,12 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 	}
 
 	/** Notes the name of a new vault, and adds its first device. */
-	start(name: string | null, device: string): string {
+	start(name: string | null, device: string): NewDevice {
 		this.ctx.storage.kv.put("name", name);
 		return this.addDevice(device);
 	}
 
-	/** Vaults from before they had names have none. */
-	private vaultName(): string | null {
+	vaultName(): string | null {
 		return this.ctx.storage.kv.get<string | null>("name") ?? null;
 	}
 
@@ -150,15 +155,16 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		kv.put("listed", true);
 	}
 
-	private addDevice(name: string): string {
+	private addDevice(wanted: string): NewDevice {
 		const id = crypto.randomUUID();
 		const now = Date.now();
+		const name = freeName(wanted, this.devices().map(({ name }) => name));
 		this.ctx.storage.sql.exec("INSERT INTO devices VALUES (?, ?, ?, ?)", id, name, now, now);
-		return id;
+		return { id, device: name };
 	}
 
 	/** Adds a device by invitation, and hands it the locked key that came with that. Returns undefined if the invitation was used before. */
-	join(invite: Invite, device: string): { id: string; name: string | null; locked: string | null } | undefined {
+	join(invite: Invite, device: string): (NewDevice & { name: string | null; locked: string | null }) | undefined {
 		if (this.isErased()) return undefined;
 		const { sql } = this.ctx.storage;
 		sql.exec("DELETE FROM used_invites WHERE expires < ?", Date.now());
@@ -166,7 +172,7 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 		if (rowsWritten === 0) return undefined;
 		// Gone from here on, so an old link opens nothing.
 		const [key] = [...sql.exec<{ locked: string }>("DELETE FROM locked_keys WHERE invite = ? RETURNING locked", invite.id)];
-		return { id: this.addDevice(device), name: this.vaultName(), locked: key?.locked ?? null };
+		return { ...this.addDevice(device), name: this.vaultName(), locked: key?.locked ?? null };
 	}
 
 	/** Forgets the locked keys of invitations that nobody used in time. */
@@ -251,6 +257,8 @@ export class FileVault extends DurableObject<Cloudflare.Env> {
 				case "synced":
 					this.noteSynced(call.request!, device);
 					return { result: null };
+				case "name":
+					return { result: this.vaultName() };
 				case "devices":
 					return { result: this.devices() };
 				case "removeDevice":
@@ -474,4 +482,12 @@ export const isHash = (hash: unknown): hash is string => typeof hash === "string
 const isPath = (path: unknown): path is string => typeof path === "string" && /^[\w-]{80,4100}$/.test(path);
 
 /** Takes a name that a device sent. Returns null if there is none in it. */
+/** People and programs point at vaults and devices by name, so each has one of its own: a second `notes` becomes `notes 2`. */
+export function freeName(wanted: string, taken: (string | null)[]): string {
+	const used = new Set(taken.map((name) => name?.toLowerCase()));
+	let name = wanted;
+	for (let number = 2; used.has(name.toLowerCase()); number++) name = `${wanted} ${number}`;
+	return name;
+}
+
 export const cleanName = (name: unknown): string | null => (typeof name === "string" && name.trim().slice(0, 60)) || null;

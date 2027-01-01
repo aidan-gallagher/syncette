@@ -24,6 +24,9 @@ use crate::{Error, Result};
 /// While a single sync waits for large files, it syncs the others again this often.
 const SYNC_EVERY: Duration = Duration::from_secs(30);
 
+/// What a vault without a name is called, here and on the server's page.
+const UNNAMED: &str = "Unnamed vault";
+
 /// A folder, and where to keep what this device knows about it.
 #[derive(Clone)]
 pub struct Place {
@@ -94,12 +97,13 @@ pub fn connect(place: &Place, invite: &str, device: &str) -> Result<Joined> {
 		return Err(Error::AlreadyConnected(folder.clone()));
 	}
 	let is_new = matches!(invite, Invite::Start { .. });
-	let (access, name) = match invite {
+	let (access, (name, device)) = match invite {
 		// People know a folder by its name, so the vault has that too.
 		Invite::Start { code } => server::create(&server, &code, full.file_name().and_then(OsStr::to_str), device)?,
 		Invite::Join { vault, code, secret } => server::join(&server, &vault, &code, &secret, device)?,
 	};
 	state.set_access(&access)?;
+	state.set_names(name.as_deref().unwrap_or(UNNAMED), &device)?;
 	Ok(Joined { is_new, name })
 }
 
@@ -188,42 +192,58 @@ pub fn disconnect(place: &Place, even_offline: bool) -> Result<()> {
 }
 
 /// The connection of a folder to its vault. Works while another process syncs the folder.
-pub struct Connection(Server);
+pub struct Connection {
+	server: Server,
+	state: State,
+}
 
 impl Connection {
 	pub fn open(place: &Place) -> Result<Self> {
-		Ok(Self(open_state(place)?.1))
+		let (state, server) = open_state(place)?;
+		Ok(Self { server, state })
 	}
 
 	/// Makes an invite that lets one more device join, once, within ten minutes.
 	pub fn invite(&self) -> Result<String> {
-		let (code, secret) = self.0.invite()?;
-		let Access { server, vault, .. } = self.0.access();
+		let (code, secret) = self.server.invite()?;
+		let Access { server, vault, .. } = self.server.access();
 		// Everything secret goes after the #, which browsers never send to the server. Nothing in it needs quotes in a shell.
 		Ok(format!("{server}/invite#join={vault}.{code}.{secret}"))
 	}
 
 	pub fn devices(&self) -> Result<Vec<Device>> {
-		self.0.devices()
+		self.server.devices()
 	}
 
-	pub fn remove_device(&self, id: &str) -> Result<()> {
-		self.0.remove_device(id)
+	/// The names of the vault and of this device. Asks the server only if they were never noted here.
+	pub fn names(&self) -> Result<(String, String)> {
+		if let Some(names) = self.state.names()? {
+			return Ok(names);
+		}
+		let vault = self.server.vault_name()?.unwrap_or_else(|| UNNAMED.into());
+		let device = self.devices()?.into_iter().find(|device| device.id == self.device()).ok_or(Error::Removed)?.name;
+		self.state.set_names(&vault, &device)?;
+		Ok((vault, device))
 	}
 
 	/// Removes this device itself.
 	pub fn leave(&self) -> Result<()> {
-		self.0.remove_device(self.device())
+		self.server.remove_device(self.device())
 	}
 
 	/// The ID of this device.
 	pub fn device(&self) -> &str {
 		// A token starts with it.
-		self.0.access().token.split('.').next().unwrap_or_default()
+		self.server.access().token.split('.').next().unwrap_or_default()
+	}
+
+	/// The ID of the vault.
+	pub fn vault(&self) -> &str {
+		&self.server.access().vault
 	}
 
 	pub fn server(&self) -> &str {
-		&self.0.access().server
+		&self.server.access().server
 	}
 }
 

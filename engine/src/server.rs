@@ -29,7 +29,7 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(30);
 pub const TRANSFERS_AT_ONCE: usize = 32;
 const MAX_LIST_BYTES: u64 = 500_000_000;
 /// For every other answer. The longest has the versions of one file.
-const MAX_ANSWER_BYTES: u64 = 10_000_000;
+pub const MAX_ANSWER_BYTES: u64 = 10_000_000;
 /// Content is a little larger when it is encrypted.
 const MAX_SEALED_BYTES: u64 = LARGE_BYTES + 100_000;
 
@@ -106,6 +106,8 @@ struct Welcome {
 	vault: String,
 	#[serde(default)]
 	name: Option<String>,
+	/// What this device is called from now on.
+	device: String,
 	token: String,
 	/// The vault's key, for the secret in the invite.
 	#[serde(default)]
@@ -123,19 +125,22 @@ pub fn origin(address: &str) -> Result<String> {
 	Ok(url.origin().ascii_serialization())
 }
 
-/// Starts a new vault, with the code from an invite and with this device as its first. Returns its name too.
-pub fn create(server: &str, code: &str, name: Option<&str>, device: &str) -> Result<(Access, Option<String>)> {
-	let Welcome { vault, name, token, .. } = ask_in(server, "", &json!({ "code": code, "name": name, "device": device }))?;
-	Ok((Access { server: server.into(), vault, token, crypt: Crypt::random() }, name.map(|name| plain(&name))))
+/// The names of a vault, which can have none, and of this device in it.
+pub type Names = (Option<String>, String);
+
+/// Starts a new vault, with the code from an invite and with this device as its first. Returns their names too.
+pub fn create(server: &str, code: &str, name: Option<&str>, device: &str) -> Result<(Access, Names)> {
+	let Welcome { vault, name, device, token, .. } = ask_in(server, "", &json!({ "code": code, "name": name, "device": device }))?;
+	Ok((Access { server: server.into(), vault, token, crypt: Crypt::random() }, (name.map(|name| plain(&name)), plain(&device))))
 }
 
-/// Adds this device to a vault, with the code and the secret from an invite. Returns the vault's name too.
-pub fn join(server: &str, vault: &str, code: &str, secret: &str, device: &str) -> Result<(Access, Option<String>)> {
-	let Welcome { name, token, locked, .. } = ask_in(server, &format!("/{vault}/join"), &json!({ "code": code, "device": device }))?;
+/// Adds this device to a vault, with the code and the secret from an invite. Returns their names too.
+pub fn join(server: &str, vault: &str, code: &str, secret: &str, device: &str) -> Result<(Access, Names)> {
+	let Welcome { name, device, token, locked, .. } = ask_in(server, &format!("/{vault}/join"), &json!({ "code": code, "device": device }))?;
 	let crypt = locked
 		.and_then(|locked| Crypt::unlock(vault, secret, &locked))
 		.ok_or_else(|| Error::Refused("This invite does not fit the vault's key. Get a new one from a device that is connected".into()))?;
-	Ok((Access { server: server.into(), vault: vault.into(), token, crypt }, name.map(|name| plain(&name))))
+	Ok((Access { server: server.into(), vault: vault.into(), token, crypt }, (name.map(|name| plain(&name)), plain(&device))))
 }
 
 fn ask_in(server: &str, path: &str, body: &Value) -> Result<Welcome> {
@@ -213,6 +218,10 @@ impl Server {
 	/// Says that this device has everything, with all versions of the files added up, or that it does not, and whether some files cannot sync. Also says what kind of device this is.
 	pub fn synced(&self, total: Option<u64>, is_stuck: bool) -> Result<()> {
 		self.call::<Option<()>>("synced", &json!({ "total": total, "stuck": is_stuck, "kind": kind() })).map(|_| ())
+	}
+
+	pub fn vault_name(&self) -> Result<Option<String>> {
+		Ok(self.call::<Option<String>>("name", &Value::Null)?.map(|name| plain(&name)))
 	}
 
 	pub fn devices(&self) -> Result<Vec<Device>> {
@@ -349,7 +358,7 @@ pub fn crypto() -> Arc<CryptoProvider> {
 	Arc::new(aws_lc_rs::default_provider())
 }
 
-fn agent() -> Agent {
+pub fn agent() -> Agent {
 	Agent::config_builder()
 		.http_status_as_error(false)
 		.max_redirects(0)
@@ -379,7 +388,7 @@ fn read_answer<T: DeserializeOwned>(response: http::Response<Body>, limit: u64) 
 }
 
 /// Reads an answer. Anything but JSON comes from something between here and the server, or from a server that is failing.
-fn read_json<T: DeserializeOwned>(mut response: http::Response<Body>, limit: u64, refused: impl Fn(String) -> Error) -> Result<T> {
+pub fn read_json<T: DeserializeOwned>(mut response: http::Response<Body>, limit: u64, refused: impl Fn(String) -> Error) -> Result<T> {
 	#[derive(Deserialize)]
 	struct Refusal {
 		error: String,
@@ -398,7 +407,7 @@ fn read_json<T: DeserializeOwned>(mut response: http::Response<Body>, limit: u64
 	serde_json::from_str(&text).map_err(|_| Error::Offline(format!("It answered {status}, but not in the way a Syncette server does")))
 }
 
-fn offline(error: ureq::Error) -> Error {
+pub fn offline(error: ureq::Error) -> Error {
 	Error::Offline(match error {
 		ureq::Error::Io(error) => error.to_string(),
 		error => error.to_string(),

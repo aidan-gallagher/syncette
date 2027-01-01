@@ -63,6 +63,15 @@ export class Auth {
 		return (await this.verify(`session/${expires}/${password}`, signature)) && Number(expires) > Date.now();
 	}
 
+	/** For a computer on which the owner logged in. It lasts until the password changes. */
+	async ownerToken(password: string): Promise<string> {
+		return await this.sign(`owner/${password}`);
+	}
+
+	async isOwner(password: string, token: string): Promise<boolean> {
+		return await this.verify(`owner/${password}`, token);
+	}
+
 	private async sign(text: string): Promise<string> {
 		const signature = await crypto.subtle.sign("HMAC", await this.key, new TextEncoder().encode(text));
 		return encode(new Uint8Array(signature));
