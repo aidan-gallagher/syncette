@@ -8,7 +8,7 @@ interface Listener {
 	fun onReport(kind: String, text: String)
 }
 
-/** The engine, in `android/native`. Calls that return a text say what went wrong, as a kind (offline, removed or other), a tab, and an explanation. */
+/** The engine, in `android/native`. Calls that return a text say what went wrong, as a kind (offline, removed, logged_out or other), a tab, and an explanation. Those that are asked for something return it after the kind "ok" and a tab. */
 object Native {
 	init {
 		System.loadLibrary("syncette")
@@ -19,8 +19,24 @@ object Native {
 
 	external fun connect(folder: String, state: String, invite: String, device: String): String?
 
-	/** Makes an invite for one more device. Returns it after the kind "invite" and a tab. */
+	/** Makes an invite for one more device. */
 	external fun invite(folder: String, state: String): String
+
+	/** Returns the server's address, and the IDs of the vault and of this device, with tabs in between. */
+	external fun here(folder: String, state: String): String
+
+	/** Returns the server's address and a token, with a tab in between. */
+	external fun logIn(server: String, password: String): String
+
+	/** Returns every vault with its devices, as JSON. */
+	external fun vaults(server: String, token: String): String
+
+	/** Returns an invite that starts a vault. */
+	external fun newVault(server: String, token: String): String
+
+	external fun disconnect(server: String, token: String, vault: String, device: String): String?
+
+	external fun delete(server: String, token: String, vault: String): String?
 
 	external fun leave(folder: String, state: String): String?
 
@@ -43,3 +59,11 @@ data class Failure(val kind: String, val text: String) {
 		fun of(answer: String?): Failure? = answer?.let { Failure(it.substringBefore('\t'), it.substringAfter('\t')) }
 	}
 }
+
+class Problem(val failure: Failure) : Exception(failure.text)
+
+/** What was asked for, or why there is none. */
+fun answered(answer: String): Result<String> =
+	if (answer.startsWith("ok\t")) Result.success(answer.substringAfter('\t')) else Result.failure(Problem(Failure.of(answer)!!))
+
+fun failureOf(problem: Throwable): Failure = (problem as? Problem)?.failure ?: Failure("other", problem.message.orEmpty())

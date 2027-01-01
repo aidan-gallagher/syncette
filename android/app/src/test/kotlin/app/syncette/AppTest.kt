@@ -135,4 +135,29 @@ class AppTest {
 		assertEquals("Not allowed to use your files", headline(status.copy(failure = Failure(NO_ACCESS, "")), 0))
 		assertEquals("Not connected", headline(Status(), 0))
 	}
+
+	@Test
+	fun `says how a device does, as the server's page does`() {
+		val now = 10 * 60_000L
+		val device = Device("1", "Laptop")
+		assertEquals("Not synced yet" to Mood.RESTING, stateOf(device, now))
+		assertEquals("Last seen 9 min ago" to Mood.RESTING, stateOf(device.copy(seen = 60_000), now))
+		assertEquals("Last synced 5 min ago" to Mood.RESTING, stateOf(device.copy(isComplete = true, synced = 5 * 60_000, seen = now), now))
+		assertEquals("Online" to Mood.GOOD, stateOf(device.copy(isOnline = true), now))
+		assertEquals("Fully synced" to Mood.GOOD, stateOf(device.copy(isOnline = true, isComplete = true), now))
+		assertEquals("Syncing" to Mood.BUSY, stateOf(device.copy(isOnline = true, isComplete = false), now))
+		assertEquals("Some files can’t sync" to Mood.WRONG, stateOf(device.copy(isStuck = true), now))
+	}
+
+	@Test
+	fun `writes sizes as the server's page does`() {
+		val sizes = mapOf(0L to "0 KB", 1L to "1 KB", 999_000L to "999 KB", 1_500_000L to "1.5 MB", 12_345_678L to "12 MB", 3_100_000_000L to "3.1 GB")
+		for ((bytes, text) in sizes) assertEquals(text, sizeOf(bytes))
+	}
+
+	@Test
+	fun `tells an answer from a failure`() {
+		assertEquals("https://notes.example.com\ttoken", answered("ok\thttps://notes.example.com\ttoken").getOrThrow())
+		assertEquals(Failure("offline", "No network"), failureOf(answered("offline\tNo network").exceptionOrNull()!!))
+	}
 }

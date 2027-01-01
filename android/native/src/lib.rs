@@ -1,4 +1,4 @@
-//! What `Native.kt` calls. Each function returns nothing if all went well, or what went wrong.
+//! What `Native.kt` calls. Each function returns nothing if all went well, or what went wrong. Those that are asked for something return it after the kind "ok" and a tab.
 
 #![cfg(target_os = "android")]
 
@@ -10,7 +10,7 @@ use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JObject, JString, JValue};
 use jni::sys::jlong;
 use jni::{Env, EnvUnowned, jni_sig, jni_str};
-use syncette_engine::{Connection, Controls, Error, Look, Place, Report, Vault, connect};
+use syncette_engine::{Connection, Controls, Error, Look, Owner, Place, Report, Vault, connect};
 
 type JniResult<T> = Result<T, jni::errors::Error>;
 
@@ -33,6 +33,7 @@ fn explain(result: Result<(), Error>) -> Option<String> {
 	let kind = match error {
 		Error::Offline(_) => "offline",
 		Error::Removed => "removed",
+		Error::LoggedOut => "logged_out",
 		_ => "other",
 	};
 	Some(format!("{kind}\t{error}"))
@@ -40,6 +41,14 @@ fn explain(result: Result<(), Error>) -> Option<String> {
 
 fn answer<'local>(env: &mut Env<'local>, error: Option<String>) -> JniResult<JString<'local>> {
 	error.map_or_else(|| Ok(JString::null()), |error| env.new_string(error))
+}
+
+fn found(result: Result<String, Error>) -> Option<String> {
+	result.map_or_else(|error| explain(Err(error)), |found| Some(format!("ok\t{found}")))
+}
+
+fn owner(env: &Env, server: &JString, token: &JString) -> JniResult<Owner> {
+	Ok(Owner::new(server.try_to_string(env)?, token.try_to_string(env)?))
 }
 
 fn place(env: &Env, folder: &JString, state: &JString) -> JniResult<Place> {
@@ -90,15 +99,84 @@ pub extern "system" fn Java_app_syncette_Native_connect<'local>(
 	.resolve::<ThrowRuntimeExAndDefault>()
 }
 
-/// Makes an invite for one more device. Unlike the others, this returns it after the kind "invite" and a tab if all went well.
+/// Makes an invite for one more device.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_syncette_Native_invite<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>, folder: JString<'local>, state: JString<'local>) -> JString<'local> {
 	env.with_env(|env| -> JniResult<_> {
-		let text = match Connection::open(&place(env, &folder, &state)?).and_then(|connection| connection.invite()) {
-			Ok(invite) => Some(format!("invite\t{invite}")),
-			Err(error) => explain(Err(error)),
-		};
-		answer(env, text)
+		let result = Connection::open(&place(env, &folder, &state)?).and_then(|connection| connection.invite());
+		answer(env, found(result))
+	})
+	.resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Returns the server's address, and the IDs of the vault and of this device, with tabs in between.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_syncette_Native_here<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>, folder: JString<'local>, state: JString<'local>) -> JString<'local> {
+	env.with_env(|env| -> JniResult<_> {
+		let result = Connection::open(&place(env, &folder, &state)?);
+		answer(env, found(result.map(|connection| [connection.server(), connection.vault(), connection.device()].join("\t"))))
+	})
+	.resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Returns the server's address and a token, with a tab in between.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_syncette_Native_logIn<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>, server: JString<'local>, password: JString<'local>) -> JString<'local> {
+	env.with_env(|env| -> JniResult<_> {
+		let result = Owner::login(&server.try_to_string(env)?, &password.try_to_string(env)?);
+		answer(env, found(result.map(|owner| format!("{}\t{}", owner.server(), owner.token()))))
+	})
+	.resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Returns every vault with its devices, as JSON.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_syncette_Native_vaults<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>, server: JString<'local>, token: JString<'local>) -> JString<'local> {
+	env.with_env(|env| -> JniResult<_> {
+		let result = owner(env, &server, &token)?.vaults();
+		answer(env, found(result.map(|vaults| serde_json::to_string(&vaults).expect("plain values"))))
+	})
+	.resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Returns an invite that starts a vault.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_syncette_Native_newVault<'local>(mut env: EnvUnowned<'local>, _: JClass<'local>, server: JString<'local>, token: JString<'local>) -> JString<'local> {
+	env.with_env(|env| -> JniResult<_> {
+		let result = owner(env, &server, &token)?.new_vault();
+		answer(env, found(result))
+	})
+	.resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_syncette_Native_disconnect<'local>(
+	mut env: EnvUnowned<'local>,
+	_: JClass<'local>,
+	server: JString<'local>,
+	token: JString<'local>,
+	vault: JString<'local>,
+	device: JString<'local>,
+) -> JString<'local> {
+	env.with_env(|env| -> JniResult<_> {
+		let result = owner(env, &server, &token)?.disconnect(&vault.try_to_string(env)?, &device.try_to_string(env)?);
+		answer(env, explain(result))
+	})
+	.resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Deletes a vault from the server, for good.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_syncette_Native_delete<'local>(
+	mut env: EnvUnowned<'local>,
+	_: JClass<'local>,
+	server: JString<'local>,
+	token: JString<'local>,
+	vault: JString<'local>,
+) -> JString<'local> {
+	env.with_env(|env| -> JniResult<_> {
+		let result = owner(env, &server, &token)?.delete(&vault.try_to_string(env)?);
+		answer(env, explain(result))
 	})
 	.resolve::<ThrowRuntimeExAndDefault>()
 }

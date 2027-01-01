@@ -32,13 +32,16 @@ class MainActivity : ComponentActivity() {
 	private var access by mutableStateOf(Access(files = false, watching = false))
 	/** Scanned, pasted, or from the button on the server's page. */
 	private var invite by mutableStateOf("")
+	private var tab by mutableStateOf(Tab.PHONE)
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		SystemBarStyle.dark(TRANSPARENT).let { enableEdgeToEdge(it, it) }
 		invite = savedInstanceState?.getString("invite") ?: intent.dataString.orEmpty()
+		tab = Tab.entries[savedInstanceState?.getInt("tab") ?: 0]
 		setContent {
 			val status by syncette.sync.status.collectAsState()
+			val server by syncette.server.status.collectAsState()
 			// Android can put an app to sleep once it is out of sight, and a first sync can take minutes.
 			if (status.isBusy) window.addFlags(FLAG_KEEP_SCREEN_ON) else window.clearFlags(FLAG_KEEP_SCREEN_ON)
 			// An invite works only once.
@@ -47,20 +50,33 @@ class MainActivity : ComponentActivity() {
 				UnlockedService.update(this@MainActivity)
 			}
 			SyncetteTheme {
-				if (status.folder == null) SetUp(status, access, invite, { invite = it }, ::openFileAccess, { syncette.sync.connect(it, invite, deviceName()) })
-				else Home(status, access, syncette.settings, ::apps, ::choose, syncette.sync::syncNow, ::openAccessibility, ::openAppInfo, syncette.sync::invite, syncette.sync::leave)
+				Sides(tab, { tab = it }) { side ->
+					when {
+						side == Tab.SERVER -> ServerScreen(syncette.server, server)
+						status.folder == null -> SetUp(
+							status, access, invite, { invite = it }, ::openFileAccess, server, syncette.server::logIn,
+							connect = { folder -> syncette.sync.connect(folder, deviceName()) { Result.success(webInvite(invite)) } },
+							start = { folder -> syncette.sync.connect(folder, deviceName(), syncette.server::newVault) },
+						)
+						else -> Home(status, access, syncette.settings, ::apps, ::choose, syncette.sync::syncNow, ::openAccessibility, ::openAppInfo, syncette.sync::invite, { syncette.sync.leave() })
+					}
+				}
 			}
 		}
 	}
 
 	override fun onNewIntent(intent: Intent) {
 		super.onNewIntent(intent)
-		intent.dataString?.let { invite = it }
+		intent.dataString?.let {
+			invite = it
+			tab = Tab.PHONE
+		}
 	}
 
 	override fun onSaveInstanceState(outState: Bundle) {
 		super.onSaveInstanceState(outState)
 		outState.putString("invite", invite)
+		outState.putInt("tab", tab.ordinal)
 	}
 
 	override fun onResume() {

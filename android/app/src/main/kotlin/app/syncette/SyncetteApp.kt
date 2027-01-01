@@ -6,6 +6,7 @@ import android.content.Context
 class SyncetteApp : Application() {
 	lateinit var settings: Settings
 	lateinit var sync: Sync
+	lateinit var server: Server
 
 	override fun onCreate() {
 		super.onCreate()
@@ -13,6 +14,7 @@ class SyncetteApp : Application() {
 		settings = Settings(this)
 		settings.keepOldWay(isWatching())
 		sync = Sync(this, settings)
+		server = Server(this, sync)
 	}
 }
 

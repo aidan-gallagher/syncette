@@ -1,6 +1,6 @@
 //! What the server's owner can do: start, list and delete vaults, and disconnect devices.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use ureq::{Agent, Body, http};
@@ -12,7 +12,7 @@ use crate::{Error, Result};
 const API: &str = "/v4/server";
 
 /// A vault as the server knows it, without the key.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct VaultInfo {
 	pub id: String,
 	/// Nothing if it was started without one.
@@ -23,7 +23,7 @@ pub struct VaultInfo {
 }
 
 /// Times are in milliseconds since 1970.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct DeviceInfo {
 	pub id: String,
 	pub name: String,

@@ -1,5 +1,8 @@
 package app.syncette
 
+import java.util.Locale
+import kotlin.math.ceil
+
 /** One line that says how things are. */
 fun headline(status: Status, now: Long): String = when {
 	status.folder == null -> "Not connected"
@@ -22,4 +25,25 @@ fun ago(time: Long, now: Long): String {
 		minutes < 48 * 60 -> "${minutes / 60} h ago"
 		else -> "${minutes / (24 * 60)} days ago"
 	}
+}
+
+/** How a device does, in the same words as on the server's page. */
+fun stateOf(device: Device, now: Long): Pair<String, Mood> = when {
+	device.isStuck -> "Some files can’t sync" to Mood.WRONG
+	// Out of reach, it can have edits that nobody knows of yet.
+	!device.isOnline -> (device.synced?.let { "Last synced ${ago(it, now)}" } ?: device.seen?.let { "Last seen ${ago(it, now)}" } ?: "Not synced yet") to Mood.RESTING
+	device.isComplete == null -> "Online" to Mood.GOOD
+	device.isComplete -> "Fully synced" to Mood.GOOD
+	else -> "Syncing" to Mood.BUSY
+}
+
+fun sizeOf(bytes: Long): String {
+	val units = listOf("KB", "MB", "GB", "TB")
+	var amount = ceil(bytes / 1000.0)
+	var unit = 0
+	while (amount >= 999.5 && unit < units.lastIndex) {
+		amount /= 1000
+		unit++
+	}
+	return "%.${if (unit > 0 && amount < 10) 1 else 0}f ${units[unit]}".format(Locale.ROOT, amount)
 }

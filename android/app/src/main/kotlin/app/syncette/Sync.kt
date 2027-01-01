@@ -18,9 +18,9 @@ private const val LOOK_EVERY_MS = 3000L
 private const val FINISH_AFTER_MS = 3000L
 /** The phone may sleep after this, even if the last sync still runs. */
 private const val MAX_AWAKE_MS = 60_000L
-private const val MAX_RECENT = 100
 
-data class Entry(val time: Long, val text: String)
+/** What this phone is connected to, by the IDs that the server has for it. */
+data class Here(val server: String, val vault: String, val device: String)
 
 data class Status(
 	val folder: String? = null,
@@ -31,14 +31,11 @@ data class Status(
 	val failure: Failure? = null,
 	/** Files that cannot sync, and why. */
 	val problems: List<String> = emptyList(),
-	/** What happened, newest first. */
-	val recent: List<Entry> = emptyList(),
 )
 
 /** Runs the engine, once at a time, and says how it goes. Call it on the main thread. */
 class Sync(context: Context, private val settings: Settings) : Listener {
 	private val state = File(context.filesDir, "state")
-	private val log = File(context.filesDir, "recent.tsv")
 	private val saved = context.getSharedPreferences("status", Context.MODE_PRIVATE)
 	private val worker = Executors.newSingleThreadExecutor()
 	private val main = Handler(Looper.getMainLooper())
@@ -46,7 +43,7 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 	private val connection = Connection(settings.trigger, ::connect, Native::stop)
 	private val finish = Runnable { connection.finish() }
 
-	private val mutableStatus = MutableStateFlow(Status(settings.folder, synced = saved.getLong("synced", 0).takeIf { it > 0 }, recent = readLog()))
+	private val mutableStatus = MutableStateFlow(Status(settings.folder, synced = saved.getLong("synced", 0).takeIf { it > 0 }))
 	val status: StateFlow<Status> = mutableStatus.asStateFlow()
 
 	/** One of the chosen apps came to the front, or the phone was unlocked. */
@@ -89,7 +86,9 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 	}
 
 	/** Connects a folder to a vault, and syncs it for the first time. */
-	fun connect(folder: String, invite: String, device: String) = run({ Native.connect(folder, state.path, webInvite(invite), device) }) { failure ->
+	fun connect(folder: String, device: String, invite: () -> Result<String>) = run({
+		invite().fold({ Native.connect(folder, state.path, it, device) }) { problem -> failureOf(problem).let { "${it.kind}\t${it.text}" } }
+	}) { failure ->
 		// A state without access is of no use, and would be in the way of the next try.
 		if (failure != null) return@run
 		settings.folder = folder
@@ -98,14 +97,18 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 	}
 
 	/** Makes an invite for one more device. Takes a moment, and works while the engine syncs. */
-	fun invite(): Result<String> {
-		val answer = Native.invite(settings.folder.orEmpty(), state.path)
-		return if (answer.startsWith("invite\t")) Result.success(answer.substringAfter('\t')) else Result.failure(Exception(answer.substringAfter('\t')))
+	fun invite(): Result<String> = answered(Native.invite(settings.folder.orEmpty(), state.path))
+
+	/** Nothing if no folder is connected. Not for the main thread. */
+	fun here(): Here? {
+		val folder = settings.folder ?: return null
+		val (server, vault, device) = answered(Native.here(folder, state.path)).getOrNull()?.split('\t') ?: return null
+		return Here(server, vault, device)
 	}
 
 	/** Forgets the vault. The files stay on the phone. */
-	fun leave() {
-		val folder = settings.folder ?: return
+	fun leave(then: () -> Unit = {}) {
+		val folder = settings.folder ?: return then()
 		connection.closed(connection.trigger)
 		connection.finish()
 		// What a new set-up says it does.
@@ -117,8 +120,10 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 			// The list of devices is not worth waiting for a connection.
 			Native.leave(folder, state.path)
 			state.deleteRecursively()
-			log.delete()
-			main.post { mutableStatus.value = Status() }
+			main.post {
+				mutableStatus.value = Status()
+				then()
+			}
 		}
 	}
 
@@ -136,10 +141,7 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 		mutableStatus.update { it.copy(isBusy = true, failure = null, problems = emptyList()) }
 		worker.execute {
 			val failure = Failure.of(work())
-			mutableStatus.value.let { status ->
-				status.synced?.let { saved.edit().putLong("synced", it).apply() }
-				log.writeText(status.recent.joinToString("\n") { "${it.time}\t${it.text.replace('\n', ' ')}" })
-			}
+			mutableStatus.value.synced?.let { saved.edit().putLong("synced", it).apply() }
 			main.post {
 				mutableStatus.update { it.copy(isBusy = false, failure = failure) }
 				then(failure)
@@ -162,11 +164,6 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 			"finished" -> finished()
 			"unfinished" -> mutableStatus.update { it.copy(isBusy = false) }
 			"problem" -> mutableStatus.update { it.copy(problems = it.problems + text) }
-			else -> mutableStatus.update { it.copy(recent = (listOf(Entry(System.currentTimeMillis(), text)) + it.recent).take(MAX_RECENT)) }
 		}
 	}
-
-	private fun readLog(): List<Entry> = runCatching {
-		log.readLines().filter { '\t' in it }.map { Entry(it.substringBefore('\t').toLong(), it.substringAfter('\t')) }
-	}.getOrDefault(emptyList())
 }

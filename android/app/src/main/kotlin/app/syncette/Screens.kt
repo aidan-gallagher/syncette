@@ -23,7 +23,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -81,7 +80,10 @@ fun SetUp(
 	invite: String,
 	setInvite: (String) -> Unit,
 	allowFiles: () -> Unit,
+	server: ServerStatus,
+	logIn: (address: String, password: String) -> Unit,
 	connect: (folder: String) -> Unit,
+	start: (folder: String) -> Unit,
 ) = Screen {
 	var folder by rememberSaveable { mutableStateOf<String?>(null) }
 	var isChoosing by remember { mutableStateOf(false) }
@@ -101,15 +103,15 @@ fun SetUp(
 	}
 	val isReady = isInvite(invite)
 	Step(3, if (isReady && startsVault(invite)) "Start your new vault" else "Connect it", isDone = false) {
-		if (!isReady) AskForInvite(invite, setInvite, isMain = access.files && folder != null)
+		if (!isReady) NewOrInvited(status, invite, setInvite, access.files && folder != null, server, logIn) { start(folder!!) }
 		else {
 			// Any web page can open an invite in this app, so it has to show where the files would go.
 			Small("${folder?.let(::shortPath) ?: "Your folder"} will sync through ${serverOf(invite)}, whenever the phone is unlocked. Files that are already in it are kept.")
 			Action(if (startsVault(invite)) "Start the vault" else "Connect", isMain = true, access.files && folder != null && !status.isBusy) { connect(folder!!) }
 			if (!access.files) Small("First let Syncette use your files, in step 1.") else if (folder == null) Small("First choose your folder, in step 2.")
-			if (status.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-			else TextButton({ setInvite("") }, Modifier.fillMaxWidth()) { Text("Use another invite") }
+			if (!status.isBusy) TextButton({ setInvite("") }, Modifier.fillMaxWidth()) { Text("Use another invite") }
 		}
+		if (status.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
 		status.failure?.let { Wrong(it.text) }
 	}
 	if (isChoosing) FolderDialog({ isChoosing = false }) {
@@ -118,16 +120,32 @@ fun SetUp(
 	}
 }
 
+/** A new vault needs a login on the server. One that exists needs an invite. */
 @Composable
-private fun AskForInvite(invite: String, setInvite: (String) -> Unit, isMain: Boolean) {
-	Small("For a new vault, open your server's page and press New vault.")
-	Small("For a vault you already have, use Add a device on a connected device.")
+private fun NewOrInvited(status: Status, invite: String, setInvite: (String) -> Unit, canStart: Boolean, server: ServerStatus, logIn: (String, String) -> Unit, start: () -> Unit) {
+	var isLoggingIn by remember { mutableStateOf(false) }
+	var isPasting by rememberSaveable { mutableStateOf(false) }
+	LaunchedEffect(server.isLoggedIn) {
+		if (server.isLoggedIn && isLoggingIn) {
+			isLoggingIn = false
+			start()
+		}
+	}
+	Action("Start a new vault", isMain = true, canStart && !status.isBusy) { if (server.isLoggedIn) start() else isLoggingIn = true }
+	if (isLoggingIn) AlertDialog(
+		onDismissRequest = { isLoggingIn = false },
+		title = { Text("Log in to your server") },
+		text = { Column(Modifier.verticalScroll(rememberScrollState()), spacedBy(12.dp)) { LogIn(server, logIn) } },
+		confirmButton = {},
+		dismissButton = { TextButton({ isLoggingIn = false }) { Text("Cancel") } },
+	)
 	// The app reads the code itself, so what is in it never goes through a web page.
 	val scanner = rememberLauncherForActivityResult(ScanContract()) { scanned -> scanned.contents?.let(setInvite) }
-	Action("Scan the code", isMain) {
+	Action("Scan an invite", isMain = false, !status.isBusy) {
 		scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Point at the code of the invite").setBeepEnabled(false).setOrientationLocked(false))
 	}
-	OutlinedTextField(invite, setInvite, Modifier.fillMaxWidth(), label = { Text("Or paste the invite") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true, shape = RoundedCornerShape(12.dp))
+	if (!isPasting && invite.isBlank()) return TextButton({ isPasting = true }, Modifier.fillMaxWidth()) { Text("Or paste an invite") }
+	OutlinedTextField(invite, setInvite, Modifier.fillMaxWidth(), label = { Text("Invite") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true, shape = RoundedCornerShape(12.dp))
 	if (invite.isNotBlank()) Wrong("This is not a complete invite. Scan it, or copy all of it again.")
 }
 
@@ -195,7 +213,7 @@ private fun Main(
 	openSettings: () -> Unit,
 ) = Screen(glow(mood(status, access)), {
 	Name()
-	IconAction(R.drawable.settings, "Settings", openSettings)
+	NamedAction(R.drawable.settings, "Settings", openSettings)
 }) {
 	var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 	LaunchedEffect(status) {
@@ -218,6 +236,7 @@ private fun Main(
 		if (status.failure != null && status.synced != null) Small("Last synced ${ago(status.synced, now)}. Your edits are safe on this phone until the next sync.")
 	}
 	Action("Sync now", isMain = true, !status.isBusy && access.files, syncNow)
+	Action("Add a device", isMain = false) { isInviting = true }
 
 	// After a change of mind, or if Android turned it off.
 	if (trigger == Trigger.APP && !access.watching) Panel(edge = MaterialTheme.colorScheme.error) {
@@ -230,22 +249,7 @@ private fun Main(
 		Panel(edge = MaterialTheme.colorScheme.error) { status.problems.forEach { Small(it) } }
 	}
 
-	Heading("Recent")
-	Panel {
-		if (status.recent.isEmpty()) Small("Nothing yet.")
-		status.recent.take(30).forEachIndexed { n, entry ->
-			if (n > 0) HorizontalDivider()
-			Row(horizontalArrangement = spacedBy(16.dp)) {
-				Text(entry.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-				Small(ago(entry.time, now))
-			}
-		}
-	}
-
-	Heading("Devices")
-	Action("Add a device", isMain = false) { isInviting = true }
-
-	if (isInviting) InviteDialog(invite) { isInviting = false }
+	if (isInviting) InviteDialog("Add a device", invite) { isInviting = false }
 }
 
 @Composable
@@ -275,18 +279,7 @@ private fun SettingsScreen(
 
 	Heading("This phone")
 	Action("Disconnect this phone", isMain = false, !status.isBusy) { isLeaving = true }
-	if (isLeaving) AlertDialog(
-		onDismissRequest = { isLeaving = false },
-		title = { Text("Disconnect this phone?") },
-		text = { Text("Your files stay on this phone, but stop syncing. To connect it again, you need an invite from another device.") },
-		confirmButton = {
-			TextButton({
-				isLeaving = false
-				leave()
-			}) { Text("Disconnect") }
-		},
-		dismissButton = { TextButton({ isLeaving = false }) { Text("Cancel") } },
-	)
+	if (isLeaving) AskToLeave(null, { isLeaving = false }, leave)
 }
 
 /** The choice between syncing all the time and only for certain apps. */
@@ -323,15 +316,15 @@ private fun TurnOn(openAccessibility: () -> Unit, openAppInfo: () -> Unit) {
 	Action("Open app info", isMain = false, press = openAppInfo)
 }
 
-/** Shows an invite for one more device. A new one each time, because it works once. */
+/** Shows an invite. A new one each time, because it works once. */
 @Composable
-private fun InviteDialog(make: () -> Result<String>, close: () -> Unit) {
+fun InviteDialog(title: String, make: () -> Result<String>, close: () -> Unit) {
 	var made by remember { mutableStateOf<Result<String>?>(null) }
 	LaunchedEffect(Unit) { made = withContext(Dispatchers.IO) { make() } }
 	var isPhone by remember { mutableStateOf(true) }
 	AlertDialog(
 		onDismissRequest = close,
-		title = { Text("Add a device") },
+		title = { Text(title) },
 		text = {
 			Column(Modifier.verticalScroll(rememberScrollState()), spacedBy(16.dp)) {
 				SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

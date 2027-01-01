@@ -14,11 +14,18 @@ import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -31,6 +38,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +51,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Alignment.Companion.TopCenter
 import androidx.compose.ui.Modifier
@@ -107,6 +119,7 @@ private val Type = Typography(
 	bodyMedium = words(15),
 	bodySmall = words(13),
 	labelLarge = words(16, 650),
+	labelMedium = words(14, 650),
 )
 
 private val Corners = RoundedCornerShape(20.dp)
@@ -143,6 +156,39 @@ fun RowScope.Name() {
 
 @Composable
 fun IconAction(icon: Int, name: String, press: () -> Unit) = IconButton(press) { Icon(painterResource(icon), name) }
+
+/** For what people look for, and an icon alone would hide. */
+@Composable
+fun NamedAction(icon: Int, name: String, press: () -> Unit) =
+	OutlinedButton(press, shape = RoundedCornerShape(50), contentPadding = PaddingValues(start = 12.dp, end = 16.dp), border = BorderStroke(1.dp, Line)) {
+		Icon(painterResource(icon), null, Modifier.size(22.dp), Orange)
+		Text(name, Modifier.padding(start = 8.dp), Ink)
+	}
+
+/** The two sides of the app, at the bottom. */
+enum class Tab(val icon: Int, val words: String) {
+	PHONE(R.drawable.phone, "This phone"),
+	SERVER(R.drawable.server, "Server"),
+}
+
+@Composable
+private fun Tabs(chosen: Tab, choose: (Tab) -> Unit) = NavigationBar(containerColor = Panel) {
+	val colors = NavigationBarItemDefaults.colors(selectedIconColor = OnOrange, selectedTextColor = Ink, indicatorColor = Orange, unselectedIconColor = Quiet, unselectedTextColor = Quiet)
+	Tab.entries.forEach { NavigationBarItem(it == chosen, { choose(it) }, { Icon(painterResource(it.icon), null) }, label = { Text(it.words) }, colors = colors) }
+}
+
+/** What is on each side stays as it was while the other one shows. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Sides(tab: Tab, choose: (Tab) -> Unit, content: @Composable (Tab) -> Unit) = Column(Modifier.fillMaxSize().background(Page)) {
+	val kept = rememberSaveableStateHolder()
+	// A keyboard needs the room.
+	val isTyping = WindowInsets.isImeVisible
+	Box(Modifier.weight(1f).consumeWindowInsets(if (isTyping) WindowInsets() else NavigationBarDefaults.windowInsets.only(WindowInsetsSides.Bottom))) {
+		kept.SaveableStateProvider(tab) { content(tab) }
+	}
+	if (!isTyping) Tabs(tab, choose)
+}
 
 /** A box with a thin edge. */
 @Composable

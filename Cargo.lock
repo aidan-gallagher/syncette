@@ -1488,6 +1488,7 @@ version = "0.11.1"
 dependencies = [
  "jni",
  "rustls-platform-verifier",
+ "serde_json",
  "syncette-engine",
 ]
 
