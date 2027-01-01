@@ -13,8 +13,8 @@ android {
 		applicationId = "app.syncette"
 		minSdk = 30
 		targetSdk = 37
-		versionCode = 13
-		versionName = "0.11.1"
+		versionCode = 14
+		versionName = "0.12.0"
 	}
 	// The key that releases are signed with. It is kept for good, and is not in the repository.
 	val keystore = providers.environmentVariable("SYNCETTE_KEYSTORE").orNull?.takeIf { it.isNotEmpty() }
