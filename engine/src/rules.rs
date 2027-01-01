@@ -52,7 +52,7 @@ fn with_suffix(path: &str, suffix: &str) -> String {
 	format!("{name} {suffix}{kind}")
 }
 
-/// A new path for a file that has to make room, or for a second version of it.
+/// A new path for a file that has to make room, or for a second version of it. Something can be there already.
 pub fn conflict_path(path: &str) -> String {
 	static COPIES: AtomicUsize = AtomicUsize::new(0);
 	let copy = COPIES.fetch_add(1, Ordering::Relaxed);

@@ -90,6 +90,24 @@ describe.concurrent("syncing once", () => {
 		expect(files.filter(([path]) => isCopy(path)).map(([, text]) => text).sort()).toEqual(["[2]", "utf8"]);
 	});
 
+	it("never takes the name of a file that is there for a second version", async () => {
+		const [a, b] = await shared(2, { "a.png": "old" });
+		// Another device can have needed the same name in the same second.
+		const names = Array.from({ length: 60 }, (_, second) => {
+			const time = new Date(Date.now() + second * 1000).toISOString();
+			return `a (conflict ${time.slice(0, 10)} ${time.slice(11, 19).replaceAll(":", "")}).png`;
+		});
+		for (const name of names) a!.write(name, name);
+		await syncAll(a!, b!);
+		a!.write("a.png", "from a");
+		b!.write("a.png", "from b");
+		await syncAll(a!, b!, a!);
+		expect(a!.files()).toEqual(b!.files());
+		expect(names.map((name) => a!.read(name))).toEqual(names);
+		expect(Object.values(a!.files())).toEqual(expect.arrayContaining(["from a", "from b"]));
+		expect(Object.keys(a!.files())).toHaveLength(names.length + 2);
+	});
+
 	it("moves, deletes and changes files of any kind", async () => {
 		const picture = (name: string) => Buffer.concat([Buffer.from([0x89, 0x50, 0, 255, 128]), Buffer.from(name)]);
 		const [a, b] = await shared(2, { "a.png": picture("a"), "deep/er/b.png": picture("b"), "gone.pdf": picture("c"), "empty.md": "" });

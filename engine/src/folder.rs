@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Read, Write};
+use std::iter;
 use std::ops::Deref;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -281,7 +282,7 @@ impl Folder {
 	pub fn rename(&self, from: &str, to: &str) -> Result<()> {
 		if self.are_same(from, to) {
 			// The system takes both paths for one, and would do nothing.
-			let between = conflict_path(to);
+			let between = self.spare_path(to);
 			self.rename(from, &between)?;
 			return self.rename(&between, to);
 		}
@@ -295,10 +296,20 @@ impl Folder {
 		Ok(())
 	}
 
+	/// Copies a file to a path that is free.
 	pub fn copy(&self, from: &str, to: &str) -> Result<()> {
 		let target = self.full(to);
 		let temporary = self.temporary()?;
-		fs::copy(self.full(from), &*temporary).and_then(|_| fs::hard_link(&*temporary, &target).or_else(|_| fs::rename(&*temporary, &target))).map_err(|error| Error::at(&target, &error))
+		fs::copy(self.full(from), &*temporary).map_err(|error| Error::at(&target, &error))?;
+		// Not every system has hard links. Renaming replaces what is there, so look first.
+		fs::hard_link(&*temporary, &target)
+			.or_else(|error| if fs::symlink_metadata(&target).is_ok() { Err(error) } else { fs::rename(&*temporary, &target) })
+			.map_err(|error| Error::at(&target, &error))
+	}
+
+	/// A free path for a file that has to make room, or for a second version of it. Another device can have chosen the same name in the same second.
+	pub fn spare_path(&self, path: &str) -> String {
+		iter::repeat_with(|| conflict_path(path)).find(|path| fs::symlink_metadata(self.full(path)).is_err()).expect("a free name")
 	}
 
 	pub fn trash(&self, path: &str) -> Result<()> {
@@ -460,6 +471,17 @@ mod tests {
 		assert_eq!(fs::read_to_string(&path).unwrap(), "new");
 		assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o640);
 		assert!(folder.write("x/y.md", b"new", None).unwrap().is_some());
+	}
+
+	#[test]
+	fn never_copies_over_another_file() {
+		let (root, folder) = folder();
+		fs::write(root.path().join("a.png"), "a").unwrap();
+		fs::write(root.path().join("b.png"), "b").unwrap();
+		assert!(folder.copy("a.png", "b.png").is_err());
+		assert_eq!(fs::read(root.path().join("b.png")).unwrap(), b"b");
+		folder.copy("a.png", "c.png").unwrap();
+		assert_eq!(fs::read(root.path().join("c.png")).unwrap(), b"a");
 	}
 
 	#[test]

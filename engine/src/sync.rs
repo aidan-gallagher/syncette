@@ -521,7 +521,7 @@ impl Syncer {
 					}
 					(None, Some(ours), Some(theirs)) if path == IGNORE_FILE => Some(join_rules(theirs, ours)),
 					_ => {
-						let copy = conflict_path(&path);
+						let copy = self.folder.spare_path(&path);
 						self.folder.copy(&path, &copy)?;
 						self.report(Report::Conflict { path: path.clone(), copy });
 						None
@@ -586,7 +586,7 @@ impl Syncer {
 			if self.folder.stat(blocker).is_none() {
 				continue;
 			}
-			let copy = conflict_path(blocker);
+			let copy = self.folder.spare_path(blocker);
 			let is_known = self.state.records().values().any(|record| record.path == blocker && record.version > 0);
 			self.move_here(blocker, &copy, disk)?;
 			let path = blocker.to_owned();
