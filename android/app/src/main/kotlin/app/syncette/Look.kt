@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -27,6 +28,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.ExperimentalTextApi
@@ -111,9 +115,9 @@ private val ButtonCorners = RoundedCornerShape(12.dp)
 @Composable
 fun SyncetteTheme(content: @Composable () -> Unit) = MaterialTheme(Colors, typography = Type, content = content)
 
-/** A screen with the name at the top, and a glow behind what matters most. */
+/** A screen with a bar at the top, and a glow behind what matters most. */
 @Composable
-fun Screen(glow: Color = Orange, content: @Composable ColumnScope.() -> Unit) = Surface(Modifier.fillMaxSize()) {
+fun Screen(glow: Color = Orange, top: @Composable RowScope.() -> Unit = { Name() }, content: @Composable ColumnScope.() -> Unit) = Surface(Modifier.fillMaxSize()) {
 	val light by animateColorAsState(glow, tween(600))
 	val scroll = rememberScrollState()
 	Box(
@@ -124,14 +128,21 @@ fun Screen(glow: Color = Orange, content: @Composable ColumnScope.() -> Unit) = 
 		contentAlignment = TopCenter,
 	) {
 		Column(Modifier.statusBarsPadding().verticalScroll(scroll).safeDrawingPadding().widthIn(max = 600.dp).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 32.dp), spacedBy(12.dp)) {
-			Row(verticalAlignment = CenterVertically, horizontalArrangement = spacedBy(8.dp)) {
-				Canvas(Modifier.size(32.dp)) { logo(Orange, Amber) }
-				Text("Syncette", style = MaterialTheme.typography.titleLarge)
-			}
+			Row(Modifier.heightIn(min = 48.dp), verticalAlignment = CenterVertically, horizontalArrangement = spacedBy(8.dp), content = top)
 			content()
 		}
 	}
 }
+
+/** The logo with the name, which pushes what comes next to the other side. */
+@Composable
+fun RowScope.Name() {
+	Canvas(Modifier.size(32.dp)) { logo(Orange, Amber) }
+	Text("Syncette", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+}
+
+@Composable
+fun IconAction(icon: Int, name: String, press: () -> Unit) = IconButton(press) { Icon(painterResource(icon), name) }
 
 /** A box with a thin edge. */
 @Composable

@@ -29,11 +29,6 @@ class Settings(context: Context) {
 		if (!saved.contains("unlocked")) trigger = if (isWatching) Trigger.APP else Trigger.UNLOCK
 	}
 
-	/** Whether the user was asked to allow the notification. Once is enough. */
-	var askedToNotify: Boolean
-		get() = saved.getBoolean("askedToNotify", false)
-		set(value) = saved.edit().putBoolean("askedToNotify", value).apply()
-
 	/** The apps that files sync for. */
 	var apps: Set<String>
 		get() = saved.getStringSet("apps", null) ?: setOf(OBSIDIAN)
@@ -65,6 +60,9 @@ fun webInvite(pasted: String): String {
 
 /** The server that an invite leads to. Returns null if it is not an address. */
 fun serverOf(pasted: String): String? = runCatching { URI(webInvite(pasted)).host }.getOrNull()
+
+/** Whether this is all of an invite, as far as that shows. */
+fun isInvite(pasted: String): Boolean = serverOf(pasted) != null && Regex("/invite#(start|join)=[\\w.-]{40,}$").containsMatchIn(webInvite(pasted))
 
 /** Whether an invite is for a new vault, and not for one that exists. */
 fun startsVault(pasted: String): Boolean = "/invite#start=" in pasted

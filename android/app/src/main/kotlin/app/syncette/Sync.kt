@@ -108,6 +108,9 @@ class Sync(context: Context, private val settings: Settings) : Listener {
 		val folder = settings.folder ?: return
 		connection.closed(connection.trigger)
 		connection.finish()
+		// What a new set-up says it does.
+		settings.trigger = Trigger.UNLOCK
+		connection.trigger = Trigger.UNLOCK
 		settings.folder = null
 		saved.edit().clear().apply()
 		worker.execute {

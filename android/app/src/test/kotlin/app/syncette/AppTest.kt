@@ -120,6 +120,13 @@ class AppTest {
 	}
 
 	@Test
+	fun `knows when an invite is complete`() {
+		val code = "e65008e1-7baf-45ab-babd-0e50f0e5907b.1798905094346.Gbz7niozSu0g-V7ZXmxXc9s2E48ZNOWcaVxdl88lYQY"
+		for (whole in listOf("syncette://notes.example.com/invite#start=$code", "syncette connect ~/my-folder https://notes.example.com/invite#join=a.$code.b")) assertEquals(true, isInvite(whole))
+		for (part in listOf("", "https://notes.example.com", "https://notes.example.com/invite#start=e65008e1", "/invite#start=$code")) assertEquals(false, isInvite(part))
+	}
+
+	@Test
 	fun `says how things are`() {
 		val status = Status("notes", synced = 0)
 		assertEquals("Synced 5 min ago", headline(status, 5 * 60_000))

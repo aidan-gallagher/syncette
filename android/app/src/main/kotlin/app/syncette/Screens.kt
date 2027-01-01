@@ -1,8 +1,8 @@
 package app.syncette
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
-import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -29,6 +28,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,19 +49,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import android.Manifest.permission.POST_NOTIFICATIONS
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.os.Build
 import android.os.Environment
 import android.os.PersistableBundle
 import com.google.zxing.BarcodeFormat
@@ -78,9 +78,6 @@ private fun shortPath(path: String) = path.removePrefix(Environment.getExternalS
 fun SetUp(
 	status: Status,
 	access: Access,
-	settings: Settings,
-	allApps: () -> List<Choice>,
-	choose: (Trigger) -> Unit,
 	invite: String,
 	setInvite: (String) -> Unit,
 	allowFiles: () -> Unit,
@@ -88,7 +85,6 @@ fun SetUp(
 ) = Screen {
 	var folder by rememberSaveable { mutableStateOf<String?>(null) }
 	var isChoosing by remember { mutableStateOf(false) }
-	var trigger by remember { mutableStateOf(settings.trigger) }
 	Text("Sync files across your devices", Modifier.padding(top = 36.dp, bottom = 20.dp), style = MaterialTheme.typography.displaySmall)
 
 	Step(1, if (access.files) "Syncette can use your files" else "Let Syncette use your files", access.files) {
@@ -103,62 +99,36 @@ fun SetUp(
 			Action("Choose", isMain = true, access.files) { isChoosing = true }
 		}
 	}
-	Step(3, "Choose when to sync", isDone = false) {
-		WhenToSync(settings, access, allApps, trigger) {
-			trigger = it
-			choose(it)
+	val isReady = isInvite(invite)
+	Step(3, if (isReady && startsVault(invite)) "Start your new vault" else "Connect it", isDone = false) {
+		if (!isReady) AskForInvite(invite, setInvite, isMain = access.files && folder != null)
+		else {
+			// Any web page can open an invite in this app, so it has to show where the files would go.
+			Small("${folder?.let(::shortPath) ?: "Your folder"} will sync through ${serverOf(invite)}, whenever the phone is unlocked. Files that are already in it are kept.")
+			Action(if (startsVault(invite)) "Start the vault" else "Connect", isMain = true, access.files && folder != null && !status.isBusy) { connect(folder!!) }
+			if (!access.files) Small("First let Syncette use your files, in step 1.") else if (folder == null) Small("First choose your folder, in step 2.")
+			if (status.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+			else TextButton({ setInvite("") }, Modifier.fillMaxWidth()) { Text("Use another invite") }
 		}
-		if (trigger == Trigger.APP && !access.watching) Small("Syncette shows you those steps once you are connected.")
-	}
-	val server = serverOf(invite)
-	val isNew = server != null && startsVault(invite)
-	Step(4, if (isNew) "Start your new vault" else "Connect it", isDone = false) {
-		if (server == null) {
-			Small("You need an invite.")
-			Small("For a new vault: open your server's page, on this phone or on another screen, and press New vault.")
-			Small("For a vault that you have: press Add a device in the app on a connected phone, or run \"syncette add-device\" on a connected computer.")
-		}
-		val missing = when {
-			!access.files -> "First let Syncette use your files, in step 1."
-			folder == null -> "First choose your folder, in step 2."
-			invite.isBlank() -> "Scan or paste an invite first."
-			server == null -> "This is not a complete invite. Scan it, or copy all of it again."
-			else -> null
-		}
-		val keyboard = LocalSoftwareKeyboardController.current
-		val start = {
-			keyboard?.hide()
-			if (missing == null) connect(folder!!)
-		}
-		// The app reads the code itself, so what is in it never goes through a web page.
-		val scanner = rememberLauncherForActivityResult(ScanContract()) { scanned -> scanned.contents?.let(setInvite) }
-		Action("Scan an invite", isMain = access.files && folder != null && server == null, !status.isBusy) {
-			scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Point at the code of the invite").setBeepEnabled(false).setOrientationLocked(false))
-		}
-		OutlinedTextField(
-			invite,
-			setInvite,
-			Modifier.fillMaxWidth(),
-			enabled = !status.isBusy,
-			label = { Text("Or paste it here") },
-			// The keyboard covers the button below.
-			keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-			keyboardActions = KeyboardActions { start() },
-			singleLine = true,
-			shape = RoundedCornerShape(12.dp),
-		)
-		folder?.let { Small("Files that are already in ${shortPath(it)} are kept, and go to your other devices too.") }
-		// Any web page can open an invite in this app, so it has to show where the files would go.
-		server?.let { Small("Your files will sync through the server $it.") }
-		Action(if (isNew) "Start the vault" else "Connect", isMain = true, missing == null && !status.isBusy, start)
-		missing?.let { Small(it) }
-		if (status.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
 		status.failure?.let { Wrong(it.text) }
 	}
 	if (isChoosing) FolderDialog({ isChoosing = false }) {
 		folder = it
 		isChoosing = false
 	}
+}
+
+@Composable
+private fun AskForInvite(invite: String, setInvite: (String) -> Unit, isMain: Boolean) {
+	Small("For a new vault, open your server's page and press New vault.")
+	Small("For a vault you already have, use Add a device on a connected device.")
+	// The app reads the code itself, so what is in it never goes through a web page.
+	val scanner = rememberLauncherForActivityResult(ScanContract()) { scanned -> scanned.contents?.let(setInvite) }
+	Action("Scan the code", isMain) {
+		scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Point at the code of the invite").setBeepEnabled(false).setOrientationLocked(false))
+	}
+	OutlinedTextField(invite, setInvite, Modifier.fillMaxWidth(), label = { Text("Or paste the invite") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true, shape = RoundedCornerShape(12.dp))
+	if (invite.isNotBlank()) Wrong("This is not a complete invite. Scan it, or copy all of it again.")
 }
 
 @Composable
@@ -201,7 +171,32 @@ fun Home(
 	openAppInfo: () -> Unit,
 	invite: () -> Result<String>,
 	leave: () -> Unit,
-) = Screen(glow(mood(status, access))) {
+) {
+	var trigger by remember { mutableStateOf(settings.trigger) }
+	var isInSettings by rememberSaveable { mutableStateOf(false) }
+	BackHandler(isInSettings) { isInSettings = false }
+	if (!isInSettings) return Main(status, access, trigger, syncNow, openAccessibility, openAppInfo, invite) { isInSettings = true }
+	SettingsScreen(status, access, settings, allApps, trigger, {
+		trigger = it
+		choose(it)
+	}, openAccessibility, openAppInfo, leave) { isInSettings = false }
+}
+
+/** How the sync goes, and nothing that was settled before. */
+@Composable
+private fun Main(
+	status: Status,
+	access: Access,
+	trigger: Trigger,
+	syncNow: () -> Unit,
+	openAccessibility: () -> Unit,
+	openAppInfo: () -> Unit,
+	invite: () -> Result<String>,
+	openSettings: () -> Unit,
+) = Screen(glow(mood(status, access)), {
+	Name()
+	IconAction(R.drawable.settings, "Settings", openSettings)
+}) {
 	var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 	LaunchedEffect(status) {
 		while (true) {
@@ -209,16 +204,6 @@ fun Home(
 			delay(10_000)
 		}
 	}
-	var trigger by remember { mutableStateOf(settings.trigger) }
-	// Syncing works without it too, so the answer does not matter.
-	val askToNotify = rememberLauncherForActivityResult(RequestPermission()) {}
-	LaunchedEffect(trigger) {
-		if (trigger == Trigger.UNLOCK && Build.VERSION.SDK_INT >= 33 && !settings.askedToNotify) {
-			settings.askedToNotify = true
-			askToNotify.launch(POST_NOTIFICATIONS)
-		}
-	}
-	var isLeaving by remember { mutableStateOf(false) }
 	var isInviting by remember { mutableStateOf(false) }
 
 	Column(Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 12.dp), spacedBy(8.dp), CenterHorizontally) {
@@ -234,33 +219,15 @@ fun Home(
 	}
 	Action("Sync now", isMain = true, !status.isBusy && access.files, syncNow)
 
+	// After a change of mind, or if Android turned it off.
+	if (trigger == Trigger.APP && !access.watching) Panel(edge = MaterialTheme.colorScheme.error) {
+		Text("Syncette is off under Accessibility, so files only sync when you press Sync now.")
+		TurnOn(openAccessibility, openAppInfo)
+	}
+
 	if (status.problems.isNotEmpty()) {
 		Heading("These files do not sync")
 		Panel(edge = MaterialTheme.colorScheme.error) { status.problems.forEach { Small(it) } }
-	}
-
-	Heading("When to sync")
-	WhenToSync(settings, access, allApps, trigger) {
-		trigger = it
-		choose(it)
-	}
-
-	if (trigger == Trigger.APP && !access.watching) {
-		Heading("Finish setting this up")
-		Small("Until then, your files only sync when you press Sync now.")
-		Step(1, "Turn on Syncette", isDone = false) {
-			Small("Open Accessibility, press Syncette, and turn it on. Android then tells Syncette which app is open. Syncette cannot read your screen.")
-			Action("Open Accessibility", isMain = true, press = openAccessibility)
-		}
-		Step(2, "Did Android refuse?", isDone = false) {
-			Small("Open the app info, press the three dots at the top, and choose Allow restricted settings. Then do step 1 again.")
-			Action("Open app info", isMain = false, press = openAppInfo)
-		}
-	}
-	if (trigger == Trigger.UNLOCK && access.watching) {
-		Heading("Accessibility is not needed any more")
-		Small("You can turn off Syncette there.")
-		Action("Open Accessibility", isMain = false, press = openAccessibility)
 	}
 
 	Heading("Recent")
@@ -277,9 +244,37 @@ fun Home(
 
 	Heading("Devices")
 	Action("Add a device", isMain = false) { isInviting = true }
-	TextButton({ isLeaving = true }, Modifier.fillMaxWidth(), enabled = !status.isBusy) { Text("Disconnect this phone", color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
 	if (isInviting) InviteDialog(invite) { isInviting = false }
+}
+
+@Composable
+private fun SettingsScreen(
+	status: Status,
+	access: Access,
+	settings: Settings,
+	allApps: () -> List<Choice>,
+	trigger: Trigger,
+	choose: (Trigger) -> Unit,
+	openAccessibility: () -> Unit,
+	openAppInfo: () -> Unit,
+	leave: () -> Unit,
+	close: () -> Unit,
+) = Screen(top = {
+	IconAction(R.drawable.back, "Back", close)
+	Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+}) {
+	var isLeaving by remember { mutableStateOf(false) }
+	Heading("When to sync")
+	WhenToSync(settings, allApps, trigger, choose)
+	if (trigger == Trigger.APP && !access.watching) TurnOn(openAccessibility, openAppInfo)
+	if (trigger == Trigger.UNLOCK && access.watching) {
+		Small("Syncette does not need Accessibility any more. You can turn it off there.")
+		Action("Open Accessibility", isMain = false, press = openAccessibility)
+	}
+
+	Heading("This phone")
+	Action("Disconnect this phone", isMain = false, !status.isBusy) { isLeaving = true }
 	if (isLeaving) AlertDialog(
 		onDismissRequest = { isLeaving = false },
 		title = { Text("Disconnect this phone?") },
@@ -296,16 +291,20 @@ fun Home(
 
 /** The choice between syncing all the time and only for certain apps. */
 @Composable
-private fun WhenToSync(settings: Settings, access: Access, allApps: () -> List<Choice>, trigger: Trigger, choose: (Trigger) -> Unit) {
+private fun WhenToSync(settings: Settings, allApps: () -> List<Choice>, trigger: Trigger, choose: (Trigger) -> Unit) {
 	var apps by remember { mutableStateOf(settings.apps) }
 	var isChoosing by remember { mutableStateOf(false) }
 	val names = remember { allApps() }
 	val chosen = names.filter { it.id in apps }.joinToString(" or ") { it.name }
-	Option("Whenever the phone is unlocked", "Works right away. Files are usually up to date before you open them. Android shows a notification, which you can hide.", trigger == Trigger.UNLOCK) { choose(Trigger.UNLOCK) }
-	Option("Only while I use certain apps", "Such as your notes app. Uses less battery" + if (access.watching) ". ✓ Set up in Android's settings." else ", but takes a few steps in Android's settings.", trigger == Trigger.APP) { choose(Trigger.APP) }
+	Option("Whenever the phone is unlocked", "Files are usually up to date before you open them.", trigger == Trigger.UNLOCK) { choose(Trigger.UNLOCK) }
+	Option("Only while I use certain apps", "Such as your notes app. Uses less battery.", trigger == Trigger.APP) { choose(Trigger.APP) }
 	if (trigger == Trigger.APP) {
-		Small(if (chosen.isEmpty()) "No app is chosen yet, so nothing starts a sync." else "Syncs while you use $chosen.")
-		Action("Choose apps", isMain = false) { isChoosing = true }
+		Panel {
+			Row(verticalAlignment = CenterVertically) {
+				Text(chosen.ifEmpty { "No app chosen yet" }, Modifier.weight(1f))
+				TextButton({ isChoosing = true }) { Text("Change") }
+			}
+		}
 	}
 	if (isChoosing) AppsDialog(names, apps, { isChoosing = false }) {
 		settings.apps = it
@@ -313,39 +312,68 @@ private fun WhenToSync(settings: Settings, access: Access, allApps: () -> List<C
 	}
 }
 
+/** How to let Syncette notice which app is open. */
+@Composable
+private fun TurnOn(openAccessibility: () -> Unit, openAppInfo: () -> Unit) {
+	var isRefused by remember { mutableStateOf(false) }
+	Small("To notice which app is open, Syncette has to be turned on under Accessibility. It cannot read your screen.")
+	Action("Turn on", isMain = true, press = openAccessibility)
+	if (!isRefused) return TextButton({ isRefused = true }, Modifier.fillMaxWidth()) { Text("Android does not allow it?") }
+	Small("Open the app info, press the three dots at the top, and choose Allow restricted settings. Then press Turn on again.")
+	Action("Open app info", isMain = false, press = openAppInfo)
+}
+
 /** Shows an invite for one more device. A new one each time, because it works once. */
 @Composable
 private fun InviteDialog(make: () -> Result<String>, close: () -> Unit) {
 	var made by remember { mutableStateOf<Result<String>?>(null) }
 	LaunchedEffect(Unit) { made = withContext(Dispatchers.IO) { make() } }
-	val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
-	val invite = made?.getOrNull()
+	var isPhone by remember { mutableStateOf(true) }
 	AlertDialog(
 		onDismissRequest = close,
 		title = { Text("Add a device") },
 		text = {
-			Column(Modifier.verticalScroll(rememberScrollState()), spacedBy(12.dp)) {
+			Column(Modifier.verticalScroll(rememberScrollState()), spacedBy(16.dp)) {
+				SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+					SegmentedButton(isPhone, { isPhone = true }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Phone") }
+					SegmentedButton(!isPhone, { isPhone = false }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Computer") }
+				}
 				if (made == null) LinearProgressIndicator(Modifier.fillMaxWidth())
 				made?.exceptionOrNull()?.let { Wrong(it.message.orEmpty()) }
-				invite?.let {
-					QrCode(it)
-					Small("On a phone, scan this in the Syncette app. On a computer, run \"syncette connect <folder> <invite>\".")
-					Small("It works once, within ten minutes. Anyone who has it can read your files, so send it only privately.")
+				made?.getOrNull()?.let { invite ->
+					if (isPhone) {
+						Small("Scan this with the other phone:")
+						QrCode(invite)
+					} else {
+						Small("Run this on the computer, with your own folder:")
+						Copies("syncette connect ~/my-folder $invite")
+					}
 				}
 			}
 		},
-		confirmButton = {
-			TextButton(
-				{
-					// Android then does not show it in the preview of what was copied.
-					val secret = ClipData.newPlainText("Syncette invite", invite).apply { description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) } }
-					clipboard.setPrimaryClip(secret)
-				},
-				enabled = invite != null,
-			) { Text("Copy invite") }
-		},
-		dismissButton = { TextButton(close) { Text("Close") } },
+		confirmButton = { TextButton(close) { Text("Done") } },
 	)
+}
+
+/** Something to copy, with its button. Only its start is shown if it is long. Copying takes all of it. */
+@Composable
+private fun Copies(text: String) {
+	val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
+	var isCopied by remember { mutableStateOf(false) }
+	Text(
+		text,
+		Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background, RoundedCornerShape(12.dp)).padding(14.dp),
+		fontFamily = FontFamily.Monospace,
+		maxLines = 3,
+		overflow = TextOverflow.Ellipsis,
+		style = MaterialTheme.typography.bodyMedium,
+	)
+	Action(if (isCopied) "Copied" else "Copy this command", isMain = true) {
+		// Android then does not show the invite in the preview of what was copied.
+		val secret = ClipData.newPlainText("Syncette invite", text).apply { description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) } }
+		clipboard.setPrimaryClip(secret)
+		isCopied = true
+	}
 }
 
 @Composable
